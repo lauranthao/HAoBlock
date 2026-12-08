@@ -163,7 +163,13 @@ final class ProxyController: ObservableObject {
                 refreshStatus()
             }
         } else {
-            manager.connection.startVPNTunnel()
+            do {
+                try manager.connection.startVPNTunnel()
+            } catch {
+                errorMessage = error.localizedDescription
+                wantsOn = false
+                refreshStatus()
+            }
         }
     }
 

@@ -33,7 +33,7 @@ struct ContentView: View {
                     }
                 }
 
-                Section("拦截统计") {
+                Section {
                     HStack {
                         Text("已拦截")
                         Spacer()
@@ -60,13 +60,15 @@ struct ContentView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                } header: {
+                    Text("拦截统计")
                 } footer: {
                     if !SharedStore.appGroupAvailable {
                         Text("统计与自定义规则的同步需要 App Group，当前不可用，扩展仍用内置规则。")
                     }
                 }
 
-                Section("规则更新") {
+                Section {
                     HStack {
                         Text("生效规则")
                         Spacer()
@@ -98,6 +100,8 @@ struct ContentView: View {
                             .font(.footnote)
                             .foregroundStyle(updateFailed ? .red : .secondary)
                     }
+                } header: {
+                    Text("规则更新")
                 } footer: {
                     Text("从 anti-AD 与 StevenBlack/hosts 下载最新规则，合并后保存；下载失败或规则过少时保留旧规则。")
                 }
