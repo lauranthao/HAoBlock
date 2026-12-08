@@ -26,6 +26,7 @@
 		100000000000000000000040 /* HAoBlockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000018 /* HAoBlockTests.swift */; };
 		100000000000000000000041 /* RuleEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000019 /* RuleEngineTests.swift */; };
 		100000000000000000000042 /* DNSMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000020 /* DNSMessageTests.swift */; };
+		100000000000000000000100 /* DNSMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000016 /* DNSMessage.swift */; };
 		100000000000000000000043 /* HAoBlockDNSProxy.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 100000000000000000000022 /* HAoBlockDNSProxy.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -101,7 +102,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		100000000000000000000044 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000024 /* HAoBlockApp.swift in Sources */, 100000000000000000000025 /* ProxyController.swift in Sources */, 100000000000000000000026 /* ContentView.swift in Sources */, 100000000000000000000027 /* RulesView.swift in Sources */, 100000000000000000000028 /* AboutView.swift in Sources */, 100000000000000000000029 /* RuleEngine.swift in Sources */, 100000000000000000000030 /* SharedStore.swift in Sources */); runOnlyForDeploymentPostprocessing = 0; };
+		100000000000000000000044 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000024 /* HAoBlockApp.swift in Sources */, 100000000000000000000025 /* ProxyController.swift in Sources */, 100000000000000000000026 /* ContentView.swift in Sources */, 100000000000000000000027 /* RulesView.swift in Sources */, 100000000000000000000028 /* AboutView.swift in Sources */, 100000000000000000000029 /* RuleEngine.swift in Sources */, 100000000000000000000030 /* SharedStore.swift in Sources */, 100000000000000000000100 /* DNSMessage.swift in Sources */); runOnlyForDeploymentPostprocessing = 0; };
 		100000000000000000000048 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000034 /* DNSProxyProvider.swift in Sources */, 100000000000000000000035 /* StatsRecorder.swift in Sources */, 100000000000000000000036 /* RuleEngine.swift in Sources */, 100000000000000000000037 /* DNSMessage.swift in Sources */, 100000000000000000000038 /* SharedStore.swift in Sources */); runOnlyForDeploymentPostprocessing = 0; };
 		100000000000000000000051 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000040 /* HAoBlockTests.swift in Sources */, 100000000000000000000041 /* RuleEngineTests.swift in Sources */, 100000000000000000000042 /* DNSMessageTests.swift in Sources */); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */

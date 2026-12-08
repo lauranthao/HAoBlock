@@ -115,7 +115,7 @@ def target_block(name):
 for name, want_sources in [
         ('HAoBlock', ['HAoBlockApp.swift', 'ProxyController.swift', 'ContentView.swift',
                       'RulesView.swift', 'AboutView.swift', 'RuleEngine.swift',
-                      'SharedStore.swift']),
+                      'DNSMessage.swift', 'SharedStore.swift']),
         ('HAoBlockDNSProxy', ['DNSProxyProvider.swift', 'StatsRecorder.swift',
                               'RuleEngine.swift', 'DNSMessage.swift', 'SharedStore.swift']),
         ('HAoBlockTests', ['HAoBlockTests.swift', 'RuleEngineTests.swift', 'DNSMessageTests.swift'])]:
