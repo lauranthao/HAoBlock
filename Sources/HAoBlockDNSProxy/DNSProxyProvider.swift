@@ -90,7 +90,7 @@ final class DNSProxyProvider: NEDNSProxyProvider {
         }
     }
 
-    private func answerUDPQuery(_ data: Data, from endpoint: NWEndpoint, flow: NEAppProxyUDPFlow) {
+    private func answerUDPQuery(_ data: Data, from endpoint: Network.NWEndpoint, flow: NEAppProxyUDPFlow) {
         stats.recordQuery()
         guard let question = DNSMessage.parseQuestion(data) else {
             // 解析不了：原样转发，别断网。
@@ -108,7 +108,7 @@ final class DNSProxyProvider: NEDNSProxyProvider {
     }
 
     /// 每个查询一个独立的上游 UDP 连接，用完即弃；DNS 无状态，不需要复用。
-    private func forwardUDP(_ data: Data, to endpoint: NWEndpoint, flow: NEAppProxyUDPFlow, question: DNSQuestion?) {
+    private func forwardUDP(_ data: Data, to endpoint: Network.NWEndpoint, flow: NEAppProxyUDPFlow, question: DNSQuestion?) {
         let (host, port) = upstreamEndpoint(for: endpoint)
         let connection = NWConnection(host: host, port: port, using: .udp)
         // 两个回调（上游应答、超时）都在 workQueue 上跑，串行队列本身就是互斥。
@@ -156,18 +156,18 @@ final class DNSProxyProvider: NEDNSProxyProvider {
 
     /// 优先用客户端原本要用的 DNS 服务器（尊重用户网络配置）；
     /// 读不到就用内置上游。
-    private func upstreamEndpoint(for endpoint: NWEndpoint) -> (NWEndpoint.Host, NWEndpoint.Port) {
+    private func upstreamEndpoint(for endpoint: Network.NWEndpoint) -> (Network.NWEndpoint.Host, Network.NWEndpoint.Port) {
         if case let .hostPort(host, port) = endpoint {
             return (host, port)
         }
-        return (NWEndpoint.Host(fallbackUpstream), 53)
+        return (Network.NWEndpoint.Host(fallbackUpstream), 53)
     }
 
-    private func upstreamEndpoint(for flow: NEAppProxyTCPFlow) -> (NWEndpoint.Host, NWEndpoint.Port) {
+    private func upstreamEndpoint(for flow: NEAppProxyTCPFlow) -> (Network.NWEndpoint.Host, Network.NWEndpoint.Port) {
         if let endpoint = flow.remoteFlowEndpoint {
             return upstreamEndpoint(for: endpoint)
         }
-        return (NWEndpoint.Host(fallbackUpstream), 53)
+        return (Network.NWEndpoint.Host(fallbackUpstream), 53)
     }
 }
 
@@ -176,8 +176,8 @@ final class DNSProxyProvider: NEDNSProxyProvider {
 /// 出错就关流（客户端会重试，一般走 UDP），不断网。
 private final class TCPFlowHandler {
     private let flow: NEAppProxyTCPFlow
-    private let upstreamHost: NWEndpoint.Host
-    private let upstreamPort: NWEndpoint.Port
+    private let upstreamHost: Network.NWEndpoint.Host
+    private let upstreamPort: Network.NWEndpoint.Port
     private let rules: RuleEngine
     private let stats: StatsRecorder
     private let queue = DispatchQueue(label: "com.haostudio.haoblock.tcp")
@@ -189,7 +189,7 @@ private final class TCPFlowHandler {
     private var closed = false
     var onClose: (() -> Void)?
 
-    init(flow: NEAppProxyTCPFlow, upstream: (NWEndpoint.Host, NWEndpoint.Port), rules: RuleEngine, stats: StatsRecorder) {
+    init(flow: NEAppProxyTCPFlow, upstream: (Network.NWEndpoint.Host, Network.NWEndpoint.Port), rules: RuleEngine, stats: StatsRecorder) {
         self.flow = flow
         self.upstreamHost = upstream.0
         self.upstreamPort = upstream.1
