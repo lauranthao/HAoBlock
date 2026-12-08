@@ -17,7 +17,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var stats = StatsRecorder()
     private var stopped = false
 
-    override func startTunnel(options: [String: NEVPNProtocol]?, completionHandler: @escaping (Error?) -> Void) {
+    override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         stopped = false
         // 上游 DNS：App 下发的配置优先，读不到就读共享区（默认 223.5.5.5）。
         if let proto = protocolConfiguration as? NETunnelProviderProtocol,
