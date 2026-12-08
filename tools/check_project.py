@@ -172,7 +172,7 @@ for needle in [
         'CODE_SIGN_ENTITLEMENTS = "Sources/HAoBlockDNSProxy/HAoBlockDNSProxy.entitlements"',
         'INFOPLIST_FILE = "Sources/HAoBlock/Resources/Info.plist"',
         'INFOPLIST_FILE = "Sources/HAoBlockDNSProxy/Resources/Info.plist"',
-        'IPHONEOS_DEPLOYMENT_TARGET = 16.0',
+        'IPHONEOS_DEPLOYMENT_TARGET = 18.0',
         'MARKETING_VERSION = 0.1.0',
         'CURRENT_PROJECT_VERSION = 1',
         'APPLICATION_EXTENSION_API_ONLY = YES',
@@ -184,7 +184,7 @@ check('com.apple.networkextension.dns-proxy' in ext_plist,
       'extension Info.plist missing dns-proxy point identifier')
 check('$(PRODUCT_MODULE_NAME).DNSProxyProvider' in ext_plist,
       'extension Info.plist missing principal class')
-check(text.count('IPHONEOS_DEPLOYMENT_TARGET = 16.0') >= 8,
+check(text.count('IPHONEOS_DEPLOYMENT_TARGET = 18.0') >= 8,
       'deployment target not on all configs')
 
 # --- scheme -----------------------------------------------------------------

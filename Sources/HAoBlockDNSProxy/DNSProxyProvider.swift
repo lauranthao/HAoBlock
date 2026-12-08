@@ -18,11 +18,8 @@ final class DNSProxyProvider: NEDNSProxyProvider {
 
     override func startProxy(options: [String: Any]?, completionHandler: @escaping (Error?) -> Void) {
         stopped = false
-        if let proto = protocolConfiguration as? NEDNSProxyProviderProtocol,
-           let upstreams = proto.providerConfiguration?["upstreamDNS"] as? [String],
-           let first = upstreams.first, !first.isEmpty {
-            fallbackUpstream = first
-        }
+        // 上游 DNS 从共享区读（App 里可改），不走 protocolConfiguration。
+        fallbackUpstream = SharedStore.loadUpstreamDNS()
         let bundled = RuleEngine.loadBundledRules()
         let custom = SharedStore.loadCustomLists()
         rules = RuleEngine(blocked: bundled.union(custom.block), allowed: custom.allow)
@@ -109,7 +106,9 @@ final class DNSProxyProvider: NEDNSProxyProvider {
 
     /// 每个查询一个独立的上游 UDP 连接，用完即弃；DNS 无状态，不需要复用。
     private func forwardUDP(_ data: Data, to endpoint: Network.NWEndpoint, flow: NEAppProxyUDPFlow, question: DNSQuestion?) {
-        let (host, port) = upstreamEndpoint(for: endpoint)
+        // 上游用流的远端（客户端原本要用的 DNS 服务器）。读到的对端地址是
+        // 发查询的客户端，拿它当上游就发错地方了。
+        let (host, port) = upstreamEndpoint(for: flow)
         let connection = NWConnection(host: host, port: port, using: .udp)
         // 两个回调（上游应答、超时）都在 workQueue 上跑，串行队列本身就是互斥。
         var responded = false
@@ -163,11 +162,8 @@ final class DNSProxyProvider: NEDNSProxyProvider {
         return (Network.NWEndpoint.Host(fallbackUpstream), 53)
     }
 
-    private func upstreamEndpoint(for flow: NEAppProxyTCPFlow) -> (Network.NWEndpoint.Host, Network.NWEndpoint.Port) {
-        if let endpoint = flow.remoteFlowEndpoint {
-            return upstreamEndpoint(for: endpoint)
-        }
-        return (Network.NWEndpoint.Host(fallbackUpstream), 53)
+    private func upstreamEndpoint(for flow: NEAppProxyFlow) -> (Network.NWEndpoint.Host, Network.NWEndpoint.Port) {
+        return upstreamEndpoint(for: flow.remoteFlowEndpoint)
     }
 }
 

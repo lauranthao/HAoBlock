@@ -11,6 +11,18 @@ public enum SharedStore {
     public static let statsTotalKey = "statsTotalQueries"
     public static let statsLastBlockedKey = "statsLastBlockedDomain"
     public static let statsLastBlockedAtKey = "statsLastBlockedAt"
+    public static let upstreamDNSKey = "upstreamDNS"
+    public static let defaultUpstreamDNS = "223.5.5.5"
+
+    /// 上游 DNS：App 里可改，扩展启动时从共享区读。默认 223.5.5.5。
+    public static func loadUpstreamDNS() -> String {
+        let v = defaults.string(forKey: upstreamDNSKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return v.isEmpty ? defaultUpstreamDNS : v
+    }
+
+    public static func saveUpstreamDNS(_ value: String) {
+        defaults.set(value.trimmingCharacters(in: .whitespacesAndNewlines), forKey: upstreamDNSKey)
+    }
 
     public static var defaults: UserDefaults {
         UserDefaults(suiteName: groupID) ?? .standard

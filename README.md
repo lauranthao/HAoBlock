@@ -23,7 +23,7 @@ iOS 本地 DNS 去广告：打开开关后，全系统应用的 DNS 查询都会
 
 - Codemagic：`primary`（模拟器构建 + 单元测试）、`ipa`（未签名 Release 包 + ldid 签名 + 打包）。
 - 直装：IPA 用 ldid 带上 `dns-proxy` 与 App Group entitlements 签名后，经 TrollStore 安装。没有这两个 entitlement，系统不会启动 DNS 代理扩展。
-- 部署目标 iOS 16.0，版本 0.1.0 build 1。
+- 部署目标 iOS 18.0（扩展用的 DNS 流接口是 iOS 18 才有的），版本 0.1.0 build 1。
 
 ## 注意
 
