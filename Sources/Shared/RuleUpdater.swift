@@ -37,8 +37,8 @@ enum RuleUpdater {
 
         var errorDescription: String? {
             switch self {
-            case .sourceFailed(let source, let underlying):
-                return "下载 \(source) 失败，已保留旧规则" + (underlying.map { "：\($0.localizedDescription)" } ?? "")
+            case .sourceFailed(let source, _):
+                return "下载 \(source) 失败，已保留旧规则"
             case .tooFewRules(let count):
                 return "下载到的规则只有 \(count) 条，少于 \(minimumRuleCount) 条，已保留旧规则"
             case .saveFailed:

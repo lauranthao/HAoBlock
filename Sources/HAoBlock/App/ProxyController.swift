@@ -21,6 +21,28 @@ final class ProxyController: ObservableObject {
 
     static let providerBundleIdentifier = "com.haostudio.haoblock.dnsproxy"
 
+    /// 系统报错原文是英文的，界面只显示中文。NEVPNErrorDomain 的常见码
+    /// 逐条翻译；没见过的只给中文通告加错误码，不贴英文原文。
+    static func chineseMessage(for error: Error) -> String {
+        let ns = error as NSError
+        if ns.domain == "NEVPNErrorDomain" {
+            switch ns.code {
+            case 1: return "VPN 配置无效，启动失败"
+            case 2: return "VPN 配置已被停用"
+            case 3: return "VPN 连接失败，请检查网络后重试"
+            case 4: return "VPN 配置已过期，请重新打开开关"
+            case 5: return "VPN 配置读写失败，请重试"
+            default: return "VPN 出现未知错误（错误码 \(ns.code)），请重试"
+            }
+        }
+        let text = ns.localizedDescription
+        if text.localizedCaseInsensitiveContains("denied")
+            || text.localizedCaseInsensitiveContains("permission") {
+            return "没有 VPN 权限，请在系统设置里允许 HAoBlock 添加 VPN 配置"
+        }
+        return "操作失败，请重试（错误码 \(ns.code)）"
+    }
+
     func load() {
         // 隧道配置可能有多个（别的 App 也能建）：全读出来，按扩展
         // bundle ID 找我们自己的，找不到就新建一个。
@@ -29,7 +51,7 @@ final class ProxyController: ObservableObject {
                 guard let self else { return }
                 self.loaded = true
                 if let error {
-                    self.errorMessage = error.localizedDescription
+                    self.errorMessage = ProxyController.chineseMessage(for: error)
                     return
                 }
                 if let existing = managers?.first(where: {
@@ -42,7 +64,7 @@ final class ProxyController: ObservableObject {
                     self.manager.saveToPreferences { [weak self] error in
                         Task { @MainActor in
                             if let error {
-                                self?.errorMessage = error.localizedDescription
+                                self?.errorMessage = ProxyController.chineseMessage(for: error)
                             }
                             self?.refreshStatus()
                         }
@@ -96,7 +118,7 @@ final class ProxyController: ObservableObject {
                     // 首次开启会在系统弹窗里问要不要允许添加 VPN 配置；
                     // 点“不允许”就会到这里。isOn 绝不提前置 true，
                     // refreshStatus 按真实连接状态回填。
-                    self.errorMessage = error.localizedDescription
+                    self.errorMessage = ProxyController.chineseMessage(for: error)
                     self.wantsOn = false
                     self.refreshStatus()
                     return
@@ -137,7 +159,7 @@ final class ProxyController: ObservableObject {
     private func ensureTunnelProtocol() -> Bool {
         if let proto = manager.protocolConfiguration as? NETunnelProviderProtocol,
            proto.providerBundleIdentifier == Self.providerBundleIdentifier,
-           proto.serverAddress == "HAoBlock" {
+           proto.serverAddress == "10.8.0.1" {
             let upstream = SharedStore.loadUpstreamDNS()
             if proto.providerConfiguration?["upstreamDNS"] as? String == upstream {
                 return false
@@ -147,7 +169,7 @@ final class ProxyController: ObservableObject {
         }
         let proto = NETunnelProviderProtocol()
         proto.providerBundleIdentifier = Self.providerBundleIdentifier
-        proto.serverAddress = "HAoBlock"
+        proto.serverAddress = "10.8.0.1"
         proto.providerConfiguration = ["upstreamDNS": SharedStore.loadUpstreamDNS()]
         manager.protocolConfiguration = proto
         return true
@@ -158,7 +180,7 @@ final class ProxyController: ObservableObject {
             do {
                 try session.startTunnel(options: nil)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = ProxyController.chineseMessage(for: error)
                 wantsOn = false
                 refreshStatus()
             }
@@ -166,7 +188,7 @@ final class ProxyController: ObservableObject {
             do {
                 try manager.connection.startVPNTunnel()
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = ProxyController.chineseMessage(for: error)
                 wantsOn = false
                 refreshStatus()
             }

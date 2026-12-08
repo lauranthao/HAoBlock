@@ -178,7 +178,7 @@ for needle in [
         'INFOPLIST_FILE = "Sources/HAoBlockDNSProxy/Resources/Info.plist"',
         'IPHONEOS_DEPLOYMENT_TARGET = 18.0',
         'MARKETING_VERSION = 0.1.0',
-        'CURRENT_PROJECT_VERSION = 2',
+        'CURRENT_PROJECT_VERSION = 3',
         'APPLICATION_EXTENSION_API_ONLY = YES',
         'ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon',
 ]:

@@ -9,6 +9,24 @@ struct ContentView: View {
     @State private var updateMessage: String?
     @State private var updateFailed = false
 
+    /// 日期时间一律显式用中文格式：App 没有中文语言包时，
+    /// Text(date, style:) 会按英文显示（December 8, 2026）。
+    private static let chineseDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateStyle = .long
+        f.timeStyle = .none
+        return f
+    }()
+
+    private static let chineseTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateStyle = .none
+        f.timeStyle = .short
+        return f
+    }()
+
     var body: some View {
         NavigationStack {
             List {
@@ -56,7 +74,7 @@ struct ContentView: View {
                         HStack {
                             Text("时间")
                             Spacer()
-                            Text(at, style: .time)
+                            Text(Self.chineseTimeFormatter.string(from: at))
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -64,7 +82,7 @@ struct ContentView: View {
                     Text("拦截统计")
                 } footer: {
                     if !SharedStore.appGroupAvailable {
-                        Text("统计与自定义规则的同步需要 App Group，当前不可用，扩展仍用内置规则。")
+                        Text("统计与自定义规则的同步需要应用组，当前不可用，扩展仍用内置规则。")
                     }
                 }
 
@@ -79,7 +97,7 @@ struct ContentView: View {
                         HStack {
                             Text("上次更新")
                             Spacer()
-                            Text(meta.updatedAt, style: .date)
+                            Text(Self.chineseDateFormatter.string(from: meta.updatedAt))
                                 .foregroundStyle(.secondary)
                         }
                     }
