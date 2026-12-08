@@ -1,0 +1,86 @@
+# HAoBlock — Azure Pipelines (IPA only for now; mirrors codemagic.yaml ipa)
+#
+# Build unsigned app (device, Release), fake-sign with ldid so the
+# dns-proxy + app-group entitlements land in the binaries (TrollStore
+# install), then package the IPA with package_ipa.py (Info.plist third,
+# plain deflate — LCSign's shallow scan needs the main bundle up front).
+#
+# Lessons baked in (do not regress):
+# - Build by -scheme, never -target.
+# - The scheme must stay shared: HAoBlock.xcodeproj/xcshareddata/xcschemes/.
+# - The DNS proxy extension needs its entitlements embedded in the
+#   binary; an unsigned build has none, so the pipeline signs both
+#   binaries with ldid. If ldid is unavailable the build still ships
+#   the IPA unsigned and warns loudly in the log instead of failing.
+
+trigger:
+  - master
+
+pool:
+  vmImage: macos-latest
+
+steps:
+  - script: |
+      ls -d /Applications/Xcode*.app
+      sudo xcode-select -s $(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)/Contents/Developer
+      xcodebuild -version
+    displayName: Select latest Xcode 26
+
+  - script: |
+      xcodebuild -project HAoBlock.xcodeproj \
+        -scheme HAoBlock \
+        -configuration Release \
+        -sdk iphoneos \
+        -derivedDataPath build \
+        CODE_SIGNING_ALLOWED=NO \
+        CODE_SIGN_IDENTITY="" \
+        CODE_SIGNING_REQUIRED=NO
+    displayName: Build unsigned app (device, Release)
+
+  - script: |
+      APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+      test -n "$APP_PATH" || { echo "HAoBlock.app not found under build/Build/Products/Release-iphoneos"; exit 1; }
+      echo "App: $APP_PATH"
+      if ! command -v ldid >/dev/null 2>&1; then
+        echo "ldid not found, trying to install..."
+        brew install ldid || echo "brew install ldid failed"
+      fi
+      if command -v ldid >/dev/null 2>&1; then
+        # Extension first, then the app binary.
+        ldid -SSources/HAoBlockDNSProxy/HAoBlockDNSProxy.entitlements \
+          "$APP_PATH/PlugIns/HAoBlockDNSProxy.appex/HAoBlockDNSProxy"
+        ldid -SSources/HAoBlock/HAoBlock.entitlements \
+          "$APP_PATH/HAoBlock"
+        echo "ldid signing done; app entitlements:"
+        ldid -e "$APP_PATH/HAoBlock" || true
+        echo "extension entitlements:"
+        ldid -e "$APP_PATH/PlugIns/HAoBlockDNSProxy.appex/HAoBlockDNSProxy" || true
+      else
+        echo "WARNING: ldid unavailable, shipping unsigned. The DNS proxy"
+        echo "needs the dns-proxy entitlement, so it may fail to start"
+        echo "until the IPA is signed with the entitlements."
+      fi
+    displayName: Sign with ldid (TrollStore entitlements)
+
+  - script: |
+      APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+      test -n "$APP_PATH" || { echo "HAoBlock.app not found under build/Build/Products/Release-iphoneos"; exit 1; }
+      echo "App: $APP_PATH"
+      rm -rf Payload HAoBlock.ipa
+      mkdir -p Payload
+      cp -r "$APP_PATH" Payload/
+      # package_ipa.py writes Info.plist third, plain deflate, no extra
+      # fields, no data descriptors — LCSign's shallow scan needs the
+      # main bundle up front (see its header comment).
+      python3 package_ipa.py Payload HAoBlock.ipa
+      ls -lh HAoBlock.ipa
+      # Ship the same bytes as a .zip — an IPA is a zip — so the
+      # artifact is a plain downloadable file; rename back to .ipa
+      # after download.
+      cp HAoBlock.ipa HAoBlock-v0.1.0.zip
+      ls -lh HAoBlock-v0.1.0.zip
+    displayName: Package IPA
+
+  - publish: HAoBlock-v0.1.0.zip
+    artifact: HAoBlock-v0.1.0
+    displayName: Publish IPA artifact
