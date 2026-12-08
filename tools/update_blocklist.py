@@ -27,6 +27,9 @@ STEVENBLACK_URL = 'https://raw.githubusercontent.com/StevenBlack/hosts/master/ho
 
 DOMAIN_RE = re.compile(r'^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$')
 
+# Safety lists below are an offline mirror of Sources/Shared/RuleEngine.swift
+# (safetyExcludeSuffixes / safetyExactExclusions / isValidDomain): keep both
+# in sync. The in-app updater (RuleUpdater.swift) uses the Swift side.
 SAFETY_EXCLUDE_SUFFIXES = (
     'apple.com', 'icloud.com', 'mzstatic.com', 'aaplimg.com',
     'cdn-apple.com', 'apple-dns.net', 'apple.com.cn',

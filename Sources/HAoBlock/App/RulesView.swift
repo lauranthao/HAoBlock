@@ -15,13 +15,13 @@ struct RulesView: View {
         List {
             Section {
                 HStack {
-                    Text("内置规则")
+                    Text("生效规则")
                     Spacer()
                     Text("\(ruleCount) 条")
                         .foregroundStyle(.secondary)
                 }
             } footer: {
-                Text("内置规则随版本更新，不可单独删除；某个域名误拦时，把它加进放行名单。")
+                Text("生效规则包括内置规则和一键更新的规则，不可单独删除；某个域名误拦时，把它加进放行名单。")
             }
 
             Section {
@@ -86,7 +86,7 @@ struct RulesView: View {
             let custom = SharedStore.loadCustomLists()
             blockList = custom.block.sorted()
             allowList = custom.allow.sorted()
-            ruleCount = RuleEngine.loadBundledRules().count
+            ruleCount = RuleEngine.effectiveBaseRules().count
         }
     }
 

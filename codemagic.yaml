@@ -3,7 +3,7 @@
 # Two workflows:
 #   primary — build for simulator (unsigned), run unit tests.
 #   ipa     — build unsigned app (device, Release), fake-sign with ldid
-#             so the dns-proxy + app-group entitlements land in the
+#             so the packet-tunnel + app-group entitlements land in the
 #             binaries (TrollStore install), then package the IPA with
 #             package_ipa.py (Info.plist third, plain deflate — LCSign's
 #             shallow scan needs the main bundle up front).
@@ -11,7 +11,7 @@
 # Lessons baked in (do not regress):
 # - Build by -scheme, never -target.
 # - The scheme must stay shared: HAoBlock.xcodeproj/xcshareddata/xcschemes/.
-# - The DNS proxy extension needs its entitlements embedded in the
+# - The packet-tunnel extension needs its entitlements embedded in the
 #   binary; an unsigned build has none, so the ipa workflow signs both
 #   binaries with ldid. If ldid is unavailable the build still ships
 #   the IPA unsigned and warns loudly in the log instead of failing.
@@ -94,8 +94,8 @@ workflows:
             echo "extension entitlements:"
             ldid -e "$APP_PATH/PlugIns/HAoBlockDNSProxy.appex/HAoBlockDNSProxy" || true
           else
-            echo "WARNING: ldid unavailable, shipping unsigned. The DNS proxy"
-            echo "needs the dns-proxy entitlement, so it may fail to start"
+            echo "WARNING: ldid unavailable, shipping unsigned. The packet tunnel"
+            echo "needs the packet-tunnel entitlement, so it may fail to start"
             echo "until the IPA is signed with the entitlements."
           fi
       - name: Package IPA

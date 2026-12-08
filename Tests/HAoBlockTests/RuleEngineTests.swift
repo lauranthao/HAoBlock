@@ -66,4 +66,32 @@ final class RuleEngineTests: XCTestCase {
         XCTAssertFalse(rules.contains("apple.com"))
         XCTAssertFalse(rules.contains("www.apple.com"))
     }
+
+    func testIsValidDomainMatchesPythonDomainRE() {
+        XCTAssertTrue(RuleEngine.isValidDomain("ads.example.com"))
+        XCTAssertTrue(RuleEngine.isValidDomain("a-b.example-1.com"))
+        XCTAssertTrue(RuleEngine.isValidDomain("0.example.com"))
+        XCTAssertFalse(RuleEngine.isValidDomain("example"))
+        XCTAssertFalse(RuleEngine.isValidDomain("bad-.example.com"))
+        XCTAssertFalse(RuleEngine.isValidDomain("-bad.example.com"))
+        XCTAssertFalse(RuleEngine.isValidDomain("a..b.com"))
+        XCTAssertFalse(RuleEngine.isValidDomain(".example.com"))
+        XCTAssertFalse(RuleEngine.isValidDomain("bad_char.example.com"))
+        XCTAssertFalse(RuleEngine.isValidDomain(String(repeating: "a", count: 64) + ".example.com"))
+    }
+
+    func testSafetyExclusions() {
+        // 苹果系统后缀本身及子域都排除，普通域名不排除。
+        XCTAssertTrue(RuleEngine.isExcludedBySafety("apple.com"))
+        XCTAssertTrue(RuleEngine.isExcludedBySafety("www.apple.com"))
+        XCTAssertTrue(RuleEngine.isExcludedBySafety("a.b.icloud.com"))
+        XCTAssertTrue(RuleEngine.isExcludedBySafety("mzstatic.com"))
+        XCTAssertTrue(RuleEngine.isExcludedBySafety("apple.com.cn"))
+        XCTAssertTrue(RuleEngine.isExcludedBySafety("localhost"))
+        XCTAssertTrue(RuleEngine.isExcludedBySafety("localhost.localdomain"))
+        XCTAssertTrue(RuleEngine.isExcludedBySafety("1.2.3.4"))
+        XCTAssertFalse(RuleEngine.isExcludedBySafety("example.com"))
+        XCTAssertFalse(RuleEngine.isExcludedBySafety("notapple.com"))
+        XCTAssertFalse(RuleEngine.isExcludedBySafety("apple.com.evil.com"))
+    }
 }

@@ -1,18 +1,25 @@
 import Foundation
 import NetworkExtension
 
-/// 管理 NEDNSProxyManager：一键开关、状态、错误。
-/// DNS 代理没有 VPN 那种 connection：NEDNSProxyManager 不继承 NEVPNManager，
-/// 没有 connection/status/startVPNTunnel/stopVPNTunnel。
-/// 开关就是 isEnabled + 保存，系统在启用时自动拉起扩展、停用时停掉。
-/// 所以状态只有“已开启/已关闭”，没有 connecting/connected 之分。
+/// 管理 NETunnelProviderManager：一键开关、状态、错误。
+/// 开关就是 startVPNTunnel / stopVPNTunnel；状态读
+/// manager.connection.status，监听 NEVPNStatusDidChange 通知刷新。
+/// 只有 connected 才算“已开启”：保存失败或启动失败时 isOn 必须回到
+/// false，绝不显示“已开启”。
 @MainActor
 final class ProxyController: ObservableObject {
     @Published private(set) var isOn = false
+    @Published private(set) var isBusy = false
     @Published private(set) var loaded = false
     @Published var errorMessage: String?
 
-    private let manager = NEDNSProxyManager.shared()
+    private let manager = NETunnelProviderManager()
+    private var statusObserver: NSObjectProtocol?
+    /// 用户想要开着。重启隧道（规则改了）时用它守卫：
+    /// 用户中途关了就不重开。
+    private var wantsOn = false
+
+    static let providerBundleIdentifier = "com.haostudio.haoblock.dnsproxy"
 
     func load() {
         manager.loadFromPreferences { [weak self] error in
@@ -23,64 +30,137 @@ final class ProxyController: ObservableObject {
                     self.errorMessage = error.localizedDescription
                     return
                 }
-                self.isOn = self.manager.isEnabled
+                // build 1 留下的旧配置（DNS 代理协议）要换成隧道协议再保存。
+                if self.ensureTunnelProtocol() {
+                    self.manager.saveToPreferences { [weak self] error in
+                        Task { @MainActor in
+                            if let error {
+                                self?.errorMessage = error.localizedDescription
+                            }
+                            self?.refreshStatus()
+                        }
+                    }
+                }
+                self.wantsOn = self.manager.connection.status == .connected
+                    || self.manager.connection.status == .connecting
+                    || self.manager.connection.status == .reasserting
+                self.refreshStatus()
+                if self.statusObserver == nil {
+                    self.statusObserver = NotificationCenter.default.addObserver(
+                        forName: NSNotification.Name.NEVPNStatusDidChange,
+                        object: self.manager.connection,
+                        queue: .main
+                    ) { [weak self] _ in
+                        Task { @MainActor in
+                            self?.refreshStatus()
+                        }
+                    }
+                }
             }
         }
     }
 
     /// 状态行文案。
     var statusText: String {
-        isOn ? "已开启" : "已关闭"
+        switch manager.connection.status {
+        case .connected:
+            return "已开启"
+        case .connecting, .reasserting:
+            return "正在连接…"
+        case .disconnecting:
+            return "正在关闭…"
+        case .disconnected, .invalid:
+            return "已关闭"
+        @unknown default:
+            return "已关闭"
+        }
     }
 
     func setOn(_ on: Bool) {
-        guard loaded else { return }
+        guard loaded, !isBusy else { return }
         errorMessage = nil
-        if manager.providerProtocol == nil {
-            let proto = NEDNSProxyProviderProtocol()
-            proto.providerBundleIdentifier = "com.haostudio.haoblock.dnsproxy"
-            proto.serverAddress = "223.5.5.5"
-            proto.providerConfiguration = ["upstreamDNS": ["223.5.5.5", "114.114.114.114"]]
-            manager.providerProtocol = proto
-        }
+        wantsOn = on
+        _ = ensureTunnelProtocol()
         manager.isEnabled = on
         manager.saveToPreferences { [weak self] error in
             Task { @MainActor in
                 guard let self else { return }
                 if let error {
                     // 首次开启会在系统弹窗里问要不要允许添加 VPN 配置；
-                    // 点“不允许”就会到这里。
+                    // 点“不允许”就会到这里。isOn 绝不提前置 true，
+                    // refreshStatus 按真实连接状态回填。
                     self.errorMessage = error.localizedDescription
-                    self.isOn = self.manager.isEnabled
+                    self.wantsOn = false
+                    self.refreshStatus()
                     return
                 }
-                self.isOn = on
+                if on {
+                    self.startTunnel()
+                } else {
+                    self.stopTunnel()
+                }
             }
         }
     }
 
-    /// 规则改了要重启扩展才生效（扩展只在启动时读规则）。
-    /// DNS 代理没有停/启接口，重启靠先关后开各保存一次；
-    /// 重开前看一眼开关，用户中途关了就不重开。
+    /// 规则改了要重启隧道才生效（扩展只在启动时读规则）。
+    /// 先停，等 0.7 秒，重开前看一眼开关，用户中途关了就不重开。
     func applyRuleChanges() {
-        guard loaded, manager.isEnabled else { return }
-        manager.isEnabled = false
-        manager.saveToPreferences { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                try? await Task.sleep(nanoseconds: 700_000_000)
-                guard self.isOn else { return }
-                self.manager.isEnabled = true
-                self.manager.saveToPreferences { [weak self] error in
-                    Task { @MainActor in
-                        guard let self else { return }
-                        if let error {
-                            self.errorMessage = error.localizedDescription
-                        }
-                        self.isOn = self.manager.isEnabled
-                    }
-                }
-            }
+        guard loaded, manager.connection.status == .connected else { return }
+        manager.connection.stopVPNTunnel()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard self.wantsOn, self.manager.connection.status == .disconnected else { return }
+            self.startTunnel()
         }
+    }
+
+    // MARK: - 私有
+
+    private func refreshStatus() {
+        let status = manager.connection.status
+        isOn = (status == .connected)
+        isBusy = (status == .connecting || status == .reasserting || status == .disconnecting)
+    }
+
+    /// 保证存的是隧道协议。已是正确的隧道协议且上游 DNS 与共享区一致
+    /// 返回 false；是旧的 DNS 代理协议、别的协议、没有协议，或上游 DNS
+    /// 已变时换成新的，返回 true。
+    @discardableResult
+    private func ensureTunnelProtocol() -> Bool {
+        if let proto = manager.protocolConfiguration as? NETunnelProviderProtocol,
+           proto.providerBundleIdentifier == Self.providerBundleIdentifier,
+           proto.serverAddress == "HAoBlock" {
+            let upstream = SharedStore.loadUpstreamDNS()
+            if proto.providerConfiguration?["upstreamDNS"] as? String == upstream {
+                return false
+            }
+            proto.providerConfiguration = ["upstreamDNS": upstream]
+            return true
+        }
+        let proto = NETunnelProviderProtocol()
+        proto.providerBundleIdentifier = Self.providerBundleIdentifier
+        proto.serverAddress = "HAoBlock"
+        proto.providerConfiguration = ["upstreamDNS": SharedStore.loadUpstreamDNS()]
+        manager.protocolConfiguration = proto
+        return true
+    }
+
+    private func startTunnel() {
+        if let session = manager.connection as? NETunnelProviderSession {
+            do {
+                try session.startTunnel(options: nil)
+            } catch {
+                errorMessage = error.localizedDescription
+                wantsOn = false
+                refreshStatus()
+            }
+        } else {
+            manager.connection.startVPNTunnel()
+        }
+    }
+
+    private func stopTunnel() {
+        manager.connection.stopVPNTunnel()
     }
 }

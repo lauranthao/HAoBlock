@@ -24,6 +24,74 @@ public enum SharedStore {
         defaults.set(value.trimmingCharacters(in: .whitespacesAndNewlines), forKey: upstreamDNSKey)
     }
 
+    public static let updatedBlocklistFileName = "updated-blocklist.txt"
+    public static let updatedBlocklistMetadataFileName = "updated-blocklist.json"
+
+    /// 一键更新的规则元数据：条数、更新时间、两源版本/日期。
+    public struct UpdatedRulesMetadata: Codable {
+        public let count: Int
+        public let updatedAt: Date
+        public let antiADVersion: String
+        public let stevenBlackDate: String
+        public let storedLocalOnly: Bool
+
+        public init(count: Int, updatedAt: Date, antiADVersion: String, stevenBlackDate: String, storedLocalOnly: Bool) {
+            self.count = count
+            self.updatedAt = updatedAt
+            self.antiADVersion = antiADVersion
+            self.stevenBlackDate = stevenBlackDate
+            self.storedLocalOnly = storedLocalOnly
+        }
+    }
+
+    /// App Group 容器是否可用。自签把 App Group 权限剥掉时会返回 nil，
+    /// 这时更新文件只能存 App 本地，扩展读不到、仍用内置规则。
+    public static var appGroupAvailable: Bool {
+        appGroupContainerURL != nil
+    }
+
+    public static var appGroupContainerURL: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)
+    }
+
+    /// 一键更新的规则文件位置：App Group 可用时放共享容器（扩展能读到），
+    /// 不可用时只放 App 本地 Documents（扩展读不到）。
+    public static func updatedBlocklistURL() -> URL? {
+        if let container = appGroupContainerURL {
+            return container.appendingPathComponent(updatedBlocklistFileName)
+        }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+            .appendingPathComponent(updatedBlocklistFileName)
+    }
+
+    private static func updatedBlocklistMetadataURL() -> URL? {
+        updatedBlocklistURL()?.deletingLastPathComponent()
+            .appendingPathComponent(updatedBlocklistMetadataFileName)
+    }
+
+    public static func loadUpdatedMetadata() -> UpdatedRulesMetadata? {
+        guard let url = updatedBlocklistMetadataURL(),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(UpdatedRulesMetadata.self, from: data)
+    }
+
+    /// 保存一键更新的规则与元数据（原子写）。失败返回 false，调用方保留旧规则。
+    @discardableResult
+    public static func saveUpdatedRules(domains: Set<String>, metadata: UpdatedRulesMetadata) -> Bool {
+        guard let url = updatedBlocklistURL(),
+              let metaURL = updatedBlocklistMetadataURL() else { return false }
+        let text = domains.sorted().joined(separator: "\n") + "\n"
+        guard let data = text.data(using: .utf8) else { return false }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url, options: .atomic)
+            try JSONEncoder().encode(metadata).write(to: metaURL, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     public static var defaults: UserDefaults {
         UserDefaults(suiteName: groupID) ?? .standard
     }

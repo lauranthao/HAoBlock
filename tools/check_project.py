@@ -114,11 +114,14 @@ def target_block(name):
 
 for name, want_sources in [
         ('HAoBlock', ['HAoBlockApp.swift', 'ProxyController.swift', 'ContentView.swift',
-                      'RulesView.swift', 'AboutView.swift', 'RuleEngine.swift',
-                      'DNSMessage.swift', 'SharedStore.swift']),
-        ('HAoBlockDNSProxy', ['DNSProxyProvider.swift', 'StatsRecorder.swift',
+                      'RulesView.swift', 'AboutView.swift', 'RuleUpdater.swift',
+                      'RuleEngine.swift', 'DNSMessage.swift', 'SharedStore.swift',
+                      'PacketBuilder.swift']),
+        ('HAoBlockDNSProxy', ['PacketTunnelProvider.swift', 'PacketBuilder.swift',
+                              'StatsRecorder.swift',
                               'RuleEngine.swift', 'DNSMessage.swift', 'SharedStore.swift']),
-        ('HAoBlockTests', ['HAoBlockTests.swift', 'RuleEngineTests.swift', 'DNSMessageTests.swift'])]:
+        ('HAoBlockTests', ['HAoBlockTests.swift', 'RuleEngineTests.swift', 'DNSMessageTests.swift',
+                           'PacketBuilderTests.swift', 'RuleUpdaterTests.swift'])]:
     m = target_block(name)
     check(m is not None, 'target %s missing' % name)
     if m:
@@ -174,15 +177,15 @@ for needle in [
         'INFOPLIST_FILE = "Sources/HAoBlockDNSProxy/Resources/Info.plist"',
         'IPHONEOS_DEPLOYMENT_TARGET = 18.0',
         'MARKETING_VERSION = 0.1.0',
-        'CURRENT_PROJECT_VERSION = 1',
+        'CURRENT_PROJECT_VERSION = 2',
         'APPLICATION_EXTENSION_API_ONLY = YES',
         'ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon',
 ]:
     check(needle in text, 'build setting / key missing: %s' % needle)
 ext_plist = open(os.path.join(REPO, 'Sources', 'HAoBlockDNSProxy', 'Resources', 'Info.plist')).read()
-check('com.apple.networkextension.dns-proxy' in ext_plist,
-      'extension Info.plist missing dns-proxy point identifier')
-check('$(PRODUCT_MODULE_NAME).DNSProxyProvider' in ext_plist,
+check('com.apple.networkextension.packet-tunnel' in ext_plist,
+      'extension Info.plist missing packet-tunnel point identifier')
+check('$(PRODUCT_MODULE_NAME).PacketTunnelProvider' in ext_plist,
       'extension Info.plist missing principal class')
 check(text.count('IPHONEOS_DEPLOYMENT_TARGET = 18.0') >= 8,
       'deployment target not on all configs')

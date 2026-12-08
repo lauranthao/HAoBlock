@@ -3,7 +3,11 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var proxy: ProxyController
     @State private var stats = SharedStore.loadStats()
-    @State private var ruleCount = RuleEngine.loadBundledRules().count
+    @State private var ruleCount = RuleEngine.effectiveBaseRules().count
+    @State private var updatedMeta = SharedStore.loadUpdatedMetadata()
+    @State private var isUpdating = false
+    @State private var updateMessage: String?
+    @State private var updateFailed = false
 
     var body: some View {
         NavigationStack {
@@ -15,7 +19,7 @@ struct ContentView: View {
                     )) {
                         Text("拦截开关")
                     }
-                    .disabled(!proxy.loaded)
+                    .disabled(!proxy.loaded || proxy.isBusy)
                     HStack {
                         Text("状态")
                         Spacer()
@@ -56,12 +60,46 @@ struct ContentView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                } footer: {
+                    if !SharedStore.appGroupAvailable {
+                        Text("统计与自定义规则的同步需要 App Group，当前不可用，扩展仍用内置规则。")
+                    }
+                }
+
+                Section("规则更新") {
                     HStack {
-                        Text("内置规则")
+                        Text("生效规则")
                         Spacer()
                         Text("\(ruleCount) 条")
                             .foregroundStyle(.secondary)
                     }
+                    if let meta = updatedMeta {
+                        HStack {
+                            Text("上次更新")
+                            Spacer()
+                            Text(meta.updatedAt, style: .date)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Button {
+                        Task { await runUpdate() }
+                    } label: {
+                        HStack {
+                            Text("更新规则")
+                            Spacer()
+                            if isUpdating {
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(isUpdating)
+                    if let message = updateMessage {
+                        Text(message)
+                            .font(.footnote)
+                            .foregroundStyle(updateFailed ? .red : .secondary)
+                    }
+                } footer: {
+                    Text("从 anti-AD 与 StevenBlack/hosts 下载最新规则，合并后保存；下载失败或规则过少时保留旧规则。")
                 }
 
                 Section {
@@ -87,6 +125,31 @@ struct ContentView: View {
 
     private func refresh() {
         stats = SharedStore.loadStats()
-        ruleCount = RuleEngine.loadBundledRules().count
+        ruleCount = RuleEngine.effectiveBaseRules().count
+        updatedMeta = SharedStore.loadUpdatedMetadata()
+    }
+
+    private func runUpdate() async {
+        isUpdating = true
+        updateFailed = false
+        updateMessage = nil
+        let result = await RuleUpdater.update()
+        isUpdating = false
+        switch result {
+        case .success(let value):
+            updatedMeta = SharedStore.loadUpdatedMetadata()
+            ruleCount = RuleEngine.effectiveBaseRules().count
+            if value.storedLocalOnly {
+                updateMessage = "已更新 \(value.count) 条，保存在 App 内，扩展仍用内置规则。"
+            } else {
+                updateMessage = "已更新 \(value.count) 条。"
+            }
+            if proxy.isOn {
+                proxy.applyRuleChanges()
+            }
+        case .failure(let error):
+            updateFailed = true
+            updateMessage = error.localizedDescription
+        }
     }
 }
