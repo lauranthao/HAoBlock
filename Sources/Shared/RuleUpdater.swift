@@ -5,10 +5,12 @@ import Foundation
 /// 绝不拿半份规则覆盖。App Group 不可用时只存 App 本地，界面会如实说明
 /// 扩展仍用内置规则。
 enum RuleUpdater {
-    static let antiADURL = URL(string: "https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-domains.txt")!
-    static let stevenBlackURL = URL(string: "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts")!
-    static let antiADMirrorURL = URL(string: "https://cdn.jsdelivr.net/gh/privacy-protection-tools/anti-AD@master/anti-ad-domains.txt")!
-    static let stevenBlackMirrorURL = URL(string: "https://cdn.jsdelivr.net/gh/StevenBlack/hosts@master/hosts")!
+    /// 国内 raw.githubusercontent.com 常打不开，主站走 jsDelivr，
+    /// 失败再回退 raw.githubusercontent.com。
+    static let antiADPrimaryURL = URL(string: "https://cdn.jsdelivr.net/gh/privacy-protection-tools/anti-AD@master/anti-ad-domains.txt")!
+    static let stevenBlackPrimaryURL = URL(string: "https://cdn.jsdelivr.net/gh/StevenBlack/hosts@master/hosts")!
+    static let antiADFallbackURL = URL(string: "https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-domains.txt")!
+    static let stevenBlackFallbackURL = URL(string: "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts")!
     /// 合并结果少于这个数就拒绝覆盖：anti-AD 单源就有 10 万量级，
     /// 过少说明下载到的不是完整列表。
     static let minimumRuleCount = 50_000
@@ -106,11 +108,11 @@ enum RuleUpdater {
     }
 
     private static func fetchAntiAD() async throws -> SourceResult {
-        parseAntiAD(try await fetchText(primary: antiADURL, mirror: antiADMirrorURL))
+        parseAntiAD(try await fetchText(primary: antiADPrimaryURL, mirror: antiADFallbackURL))
     }
 
     private static func fetchStevenBlack() async throws -> SourceResult {
-        parseStevenBlack(try await fetchText(primary: stevenBlackURL, mirror: stevenBlackMirrorURL))
+        parseStevenBlack(try await fetchText(primary: stevenBlackPrimaryURL, mirror: stevenBlackFallbackURL))
     }
 
     // MARK: - 解析（与 tools/update_blocklist.py 完全一致）

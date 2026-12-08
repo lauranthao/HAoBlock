@@ -13,7 +13,7 @@ final class ProxyController: ObservableObject {
     @Published private(set) var loaded = false
     @Published var errorMessage: String?
 
-    private let manager = NETunnelProviderManager()
+    private var manager = NETunnelProviderManager()
     private var statusObserver: NSObjectProtocol?
     /// 用户想要开着。重启隧道（规则改了）时用它守卫：
     /// 用户中途关了就不重开。
@@ -22,13 +22,20 @@ final class ProxyController: ObservableObject {
     static let providerBundleIdentifier = "com.haostudio.haoblock.dnsproxy"
 
     func load() {
-        manager.loadFromPreferences { [weak self] error in
+        // 隧道配置可能有多个（别的 App 也能建）：全读出来，按扩展
+        // bundle ID 找我们自己的，找不到就新建一个。
+        NETunnelProviderManager.loadAllFromPreferences { [weak self] managers, error in
             Task { @MainActor in
                 guard let self else { return }
                 self.loaded = true
                 if let error {
                     self.errorMessage = error.localizedDescription
                     return
+                }
+                if let existing = managers?.first(where: {
+                    ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == Self.providerBundleIdentifier
+                }) {
+                    self.manager = existing
                 }
                 // build 1 留下的旧配置（DNS 代理协议）要换成隧道协议再保存。
                 if self.ensureTunnelProtocol() {

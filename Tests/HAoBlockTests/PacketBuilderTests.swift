@@ -70,12 +70,13 @@ final class PacketBuilderTests: XCTestCase {
         XCTAssertEqual(udp?.sourcePort, 12345)
         XCTAssertEqual(udp?.destinationPort, 53)
         XCTAssertEqual(udp?.payload, payload)
-        // 校验和自洽：带校验和字段的头/段再算一次应为 0。
+        // 校验和自洽：带校验和字段的头/段再算一次应为 0；
+        // udpChecksum 把验证出的 0 按发送规则映射为 0xFFFF。
         XCTAssertEqual(PacketBuilder.checksum(Data(packet.prefix(20))), 0)
         XCTAssertEqual(PacketBuilder.udpChecksum(
             sourceAddress: 0x0A08_0002, destinationAddress: 0x0A08_0001,
             udpSegment: ip!.payload
-        ), 0)
+        ), 0xFFFF)
     }
 
     func testBuildUDPResponseSwapsAddressesAndPorts() {
@@ -91,12 +92,12 @@ final class PacketBuilderTests: XCTestCase {
         XCTAssertEqual(udp?.sourcePort, 53)
         XCTAssertEqual(udp?.destinationPort, 12345)
         XCTAssertEqual(udp?.payload, dnsResponse)
-        // 校验和自洽。
+        // 校验和自洽（验证出的 0 按发送规则映射为 0xFFFF，见上）。
         XCTAssertEqual(PacketBuilder.checksum(Data(reply!.prefix(20))), 0)
         XCTAssertEqual(PacketBuilder.udpChecksum(
             sourceAddress: 0x0A08_0001, destinationAddress: 0x0A08_0002,
             udpSegment: ip!.payload
-        ), 0)
+        ), 0xFFFF)
     }
 
     func testBuildUDPResponseKnownVector() {

@@ -15,7 +15,7 @@ iOS 本地 DNS 去广告：打开开关后，系统会建立一条只走 DNS 查
 
 - `Sources/HAoBlock/` — App（SwiftUI）：开关、状态、统计、自定义规则、关于。
 - `Sources/HAoBlockDNSProxy/` — 隧道扩展（packet-tunnel）。
-- `Sources/Shared/` — 两边共用的纯逻辑：规则引擎、DNS 报文解析、共享区。
+- `Sources/Shared/` — 两边共用的纯逻辑：规则引擎、DNS 报文解析、封包构造、规则更新、共享区。
 - `Tests/HAoBlockTests/` — 单元测试（规则后缀匹配、DNS 报文、黑白名单优先级），模拟器可跑。
 - `tools/` — 工程校验、规则刷新脚本。
 

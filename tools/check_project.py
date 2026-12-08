@@ -119,7 +119,8 @@ for name, want_sources in [
                       'PacketBuilder.swift']),
         ('HAoBlockDNSProxy', ['PacketTunnelProvider.swift', 'PacketBuilder.swift',
                               'StatsRecorder.swift',
-                              'RuleEngine.swift', 'DNSMessage.swift', 'SharedStore.swift']),
+                              'RuleEngine.swift', 'DNSMessage.swift', 'SharedStore.swift',
+                              'RuleUpdater.swift']),
         ('HAoBlockTests', ['HAoBlockTests.swift', 'RuleEngineTests.swift', 'DNSMessageTests.swift',
                            'PacketBuilderTests.swift', 'RuleUpdaterTests.swift'])]:
     m = target_block(name)
