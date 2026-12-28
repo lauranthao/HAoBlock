@@ -51,7 +51,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let ipv4 = NEIPv4Settings(addresses: ["10.8.0.2"], subnetMasks: ["255.255.255.255"])
         ipv4.includedRoutes = [NEIPv4Route(destinationAddress: "10.8.0.1", subnetMask: "255.255.255.255")]
         settings.ipv4Settings = ipv4
-        let dns = NEDNSSettings(servers: ["10.8.0.1"])
+        // IPv6 同理只接假 DNS 地址一条路由：IPv6 网络下系统若改用
+        // 路由器下发的 IPv6 DNS，查询就绕开隧道、广告拦不到。
+        let ipv6 = NEIPv6Settings(addresses: ["fd00:8808::2"], networkPrefixLengths: [128])
+        ipv6.includedRoutes = [NEIPv6Route(destinationAddress: "fd00:8808::1", networkPrefixLength: 128)]
+        settings.ipv6Settings = ipv6
+        let dns = NEDNSSettings(servers: ["10.8.0.1", "fd00:8808::1"])
         dns.matchDomains = [""]
         settings.dnsSettings = dns
         setTunnelNetworkSettings(settings) { [weak self] error in
@@ -87,6 +92,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func handlePacket(_ packet: Data, protocolNumber: NSNumber) {
+        if let first = packet.first, first >> 4 == 6 {
+            handlePacket6(packet, protocolNumber: protocolNumber)
+            return
+        }
         guard let ip = PacketBuilder.parseIPv4(packet) else { return }
         // 隧道里只应有发往本机 DNS 地址的包；别的地址一律丢弃，绝不转发用户流量。
         guard ip.destinationAddress == PacketBuilder.tunnelDNSAddress else { return }
@@ -103,6 +112,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
         }
         // 其余进隧道的包一律丢弃。
+    }
+
+    /// IPv6 版同上：只处理发往假 DNS 地址的 UDP/TCP 53，其余丢弃。
+    private func handlePacket6(_ packet: Data, protocolNumber: NSNumber) {
+        guard let ip = PacketBuilder.parseIPv6(packet) else { return }
+        guard ip.destinationAddress == PacketBuilder.tunnelDNSAddress6 else { return }
+        if ip.nextHeader == PacketBuilder.ipProtocolUDP,
+           let udp = PacketBuilder.parseUDP(ip.payload),
+           udp.destinationPort == PacketBuilder.dnsPort {
+            answerUDPQuery(packet: packet, udp: udp, protocolNumber: protocolNumber)
+        } else if ip.nextHeader == PacketBuilder.ipProtocolTCP,
+                  let tcp = PacketBuilder.parseTCP(ip.payload),
+                  tcp.destinationPort == PacketBuilder.dnsPort {
+            if let rst = PacketBuilder.buildTCPRST(requestPacket: packet) {
+                writePacket(rst, protocolNumber: protocolNumber)
+            }
+        }
     }
 
     private func writePacket(_ packet: Data, protocolNumber: NSNumber) {
