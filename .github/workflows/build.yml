@@ -1,0 +1,39 @@
+name: build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned app
+        run: |
+          xcodebuild -project HAoBlock.xcodeproj -scheme HAoBlock -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO
+      - name: Sign with ldid
+        run: |
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          test -n "$APP_PATH"
+          brew install ldid || true
+          if command -v ldid >/dev/null 2>&1; then
+            ldid -SSources/HAoBlockDNSProxy/HAoBlockDNSProxy.entitlements "$APP_PATH/PlugIns/HAoBlockDNSProxy.appex/HAoBlockDNSProxy"
+            if [ -f "$APP_PATH/PlugIns/HAoBlockWidget.appex/HAoBlockWidget" ]; then
+              ldid -SSources/HAoBlockWidget/HAoBlockWidget.entitlements "$APP_PATH/PlugIns/HAoBlockWidget.appex/HAoBlockWidget"
+            fi
+            ldid -SSources/HAoBlock/HAoBlock.entitlements "$APP_PATH/HAoBlock"
+          fi
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP_PATH/Info.plist"
+          echo PACKAGE_OK
+      - name: Package IPA
+        run: |
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          rm -rf Payload HAoBlock.ipa
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          python3 package_ipa.py Payload HAoBlock-0.1.0-build4.ipa
+          ls -lh HAoBlock-0.1.0-build4.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HAoBlock-0.1.0-build4
+          path: HAoBlock-0.1.0-build4.ipa
