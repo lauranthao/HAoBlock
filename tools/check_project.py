@@ -83,7 +83,7 @@ def resolve_file(fid):
 
 
 for fid_, (fname, _disp) in filerefs.items():
-    if fname in ('HAoBlock.app', 'HAoBlockDNSProxy.appex', 'HAoBlockTests.xctest'):
+    if fname in ('HAoBlock.app', 'HAoBlockDNSProxy.appex', 'HAoBlockTests.xctest', 'HAoBlockWidget.appex'):
         continue  # built products, not on disk
     disk = resolve_file(fid_)
     check(disk is not None, 'file %s is in no group' % fname)
@@ -116,11 +116,12 @@ for name, want_sources in [
         ('HAoBlock', ['HAoBlockApp.swift', 'ProxyController.swift', 'ContentView.swift',
                       'RulesView.swift', 'AboutView.swift', 'RuleUpdater.swift',
                       'RuleEngine.swift', 'DNSMessage.swift', 'SharedStore.swift',
-                      'PacketBuilder.swift']),
+                      'PacketBuilder.swift', 'SettingsViews.swift', 'Intents.swift']),
         ('HAoBlockDNSProxy', ['PacketTunnelProvider.swift', 'PacketBuilder.swift',
                               'StatsRecorder.swift',
                               'RuleEngine.swift', 'DNSMessage.swift', 'SharedStore.swift',
                               'RuleUpdater.swift']),
+        ('HAoBlockWidget', ['HAoBlockWidget.swift', 'SharedStore.swift', 'RuleEngine.swift']),
         ('HAoBlockTests', ['HAoBlockTests.swift', 'RuleEngineTests.swift', 'DNSMessageTests.swift',
                            'PacketBuilderTests.swift', 'RuleUpdaterTests.swift'])]:
     m = target_block(name)
@@ -178,7 +179,10 @@ for needle in [
         'INFOPLIST_FILE = "Sources/HAoBlockDNSProxy/Resources/Info.plist"',
         'IPHONEOS_DEPLOYMENT_TARGET = 18.0',
         'MARKETING_VERSION = 0.1.0',
-        'CURRENT_PROJECT_VERSION = 3',
+        'CURRENT_PROJECT_VERSION = 4',
+        'PRODUCT_BUNDLE_IDENTIFIER = com.haostudio.haoblock.widget;',
+        'CODE_SIGN_ENTITLEMENTS = "Sources/HAoBlockWidget/HAoBlockWidget.entitlements"',
+        'INFOPLIST_FILE = "Sources/HAoBlockWidget/Info.plist"',
         'APPLICATION_EXTENSION_API_ONLY = YES',
         'ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon',
 ]:
