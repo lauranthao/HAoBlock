@@ -160,6 +160,33 @@ final class PacketBuilderTests: XCTestCase {
         XCTAssertNil(PacketBuilder.buildTCPRST(requestPacket: makeUDPRequest()))
     }
 
+    // MARK: - IPv6
+
+    func testBuildUDPResponseIPv6SwapsAddressesAndPorts() {
+        let request = PacketBuilder.buildIPv6UDPPacket(
+            sourceAddress: PacketBuilder.tunnelClientAddress6,
+            destinationAddress: PacketBuilder.tunnelDNSAddress6,
+            sourcePort: 12345, destinationPort: 53, payload: makeDNSQuery()
+        )
+        let parsed = PacketBuilder.parseIPv6(request)
+        XCTAssertEqual(parsed?.destinationAddress, PacketBuilder.tunnelDNSAddress6)
+        XCTAssertEqual(parsed?.nextHeader, 17)
+        let reply = PacketBuilder.buildUDPResponse(requestPacket: request, dnsPayload: makeNXDOMAINPayload())
+        XCTAssertNotNil(reply)
+        let ip = PacketBuilder.parseIPv6(reply!)
+        XCTAssertEqual(ip?.sourceAddress, PacketBuilder.tunnelDNSAddress6)
+        XCTAssertEqual(ip?.destinationAddress, PacketBuilder.tunnelClientAddress6)
+        let udp = PacketBuilder.parseUDP(ip!.payload)
+        XCTAssertEqual(udp?.sourcePort, 53)
+        XCTAssertEqual(udp?.destinationPort, 12345)
+        // 校验和自洽：带校验和字段的段再算，UDP 发送规则把 0 映射为 0xFFFF。
+        XCTAssertEqual(PacketBuilder.transportChecksum6(
+            sourceAddress: PacketBuilder.tunnelDNSAddress6,
+            destinationAddress: PacketBuilder.tunnelClientAddress6,
+            protocolNumber: 17, segment: ip!.payload
+        ), 0xFFFF)
+    }
+
     // MARK: - 辅助
 
     /// 10.8.0.2:12345 -> 10.8.0.1:53 的 UDP DNS 查询包

@@ -96,7 +96,15 @@ final class RuleEngineTests: XCTestCase {
     }
 
     func testCategoriesExistAndPushDefaultsOff() {
-        XCTAssertEqual(RuleCategory.all.count, 3)
+        XCTAssertEqual(RuleCategory.all.count, 4)
+        let netease = RuleCategory.all.first { $0.id == "neteaseMusicAds" }
+        XCTAssertEqual(netease?.defaultOn, true)
+        XCTAssertTrue(netease?.domains.contains("iadmusicmat.music.126.net") ?? false)
+        XCTAssertTrue(netease?.domains.contains("httpdns.n.netease.com") ?? false)
+        let adNetworks = RuleCategory.all.first { $0.id == "adNetworks" }
+        XCTAssertTrue(adNetworks?.domains.contains("pangolin-sdk-toutiao1.com") ?? false)
+        XCTAssertTrue(adNetworks?.domains.contains("e.kuaishou.com") ?? false)
+        XCTAssertTrue(adNetworks?.domains.contains("gdtimg.com") ?? false)
         let push = RuleCategory.all.first { $0.id == "push" }
         XCTAssertEqual(push?.defaultOn, false)
         for category in RuleCategory.all {
