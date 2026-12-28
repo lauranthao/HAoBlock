@@ -94,4 +94,22 @@ final class RuleEngineTests: XCTestCase {
         XCTAssertFalse(RuleEngine.isExcludedBySafety("notapple.com"))
         XCTAssertFalse(RuleEngine.isExcludedBySafety("apple.com.evil.com"))
     }
+
+    func testCategoriesExistAndPushDefaultsOff() {
+        XCTAssertEqual(RuleCategory.all.count, 3)
+        let push = RuleCategory.all.first { $0.id == "push" }
+        XCTAssertEqual(push?.defaultOn, false)
+        for category in RuleCategory.all {
+            XCTAssertFalse(category.domains.isEmpty)
+            for domain in category.domains {
+                XCTAssertTrue(RuleEngine.isValidDomain(domain), domain)
+            }
+        }
+    }
+
+    func testDoHExemptDomainsValid() {
+        for domain in RuleEngine.dohExemptDomains {
+            XCTAssertTrue(RuleEngine.isValidDomain(domain), domain)
+        }
+    }
 }

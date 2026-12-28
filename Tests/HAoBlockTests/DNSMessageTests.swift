@@ -109,4 +109,29 @@ final class DNSMessageTests: XCTestCase {
         XCTAssertNil(DNSMessage.buildNXDOMAINResponse(for: short, question: question))
         XCTAssertNil(DNSMessage.buildSERVFAILResponse(for: short, question: question))
     }
+
+    func testZeroResponseA() {
+        let query = makeQuery(id: 9, name: "ads.example.com", qtype: 1)
+        let question = DNSMessage.parseQuestion(query)!
+        let response = DNSMessage.buildZeroResponse(for: query, question: question)!
+        // ANCOUNT = 1，末尾 4 字节是 0.0.0.0
+        XCTAssertEqual(response[6], 0x00)
+        XCTAssertEqual(response[7], 0x01)
+        XCTAssertEqual(Array(response.suffix(4)), [0, 0, 0, 0])
+    }
+
+    func testZeroResponseAAAA() {
+        let query = makeQuery(id: 10, name: "ads.example.com", qtype: 28)
+        let question = DNSMessage.parseQuestion(query)!
+        let response = DNSMessage.buildZeroResponse(for: query, question: question)!
+        XCTAssertEqual(Array(response.suffix(16)), [UInt8](repeating: 0, count: 16))
+    }
+
+    func testZeroResponseOtherTypeFallsBackToNXDOMAIN() {
+        let query = makeQuery(id: 11, name: "ads.example.com", qtype: 16)
+        let question = DNSMessage.parseQuestion(query)!
+        let response = DNSMessage.buildZeroResponse(for: query, question: question)!
+        let flags = (UInt16(response[2]) << 8) | UInt16(response[3])
+        XCTAssertEqual(flags & 0x000F, 3)
+    }
 }
