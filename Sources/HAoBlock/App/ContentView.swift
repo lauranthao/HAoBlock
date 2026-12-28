@@ -125,7 +125,10 @@ struct ContentView: View {
                 }
 
                 Section {
+                    NavigationLink("拦截日志", destination: BlockLogView())
+                    NavigationLink("拦截统计", destination: StatsView())
                     NavigationLink("自定义规则", destination: RulesView())
+                    NavigationLink("设置", destination: SettingsView())
                     NavigationLink("关于", destination: AboutView())
                 }
 
@@ -167,7 +170,7 @@ struct ContentView: View {
                 updateMessage = "已更新 \(value.count) 条。"
             }
             if proxy.isOn {
-                proxy.applyRuleChanges()
+                if !SharedStore.appGroupAvailable { proxy.applyRuleChanges() }
             }
         case .failure(let error):
             updateFailed = true

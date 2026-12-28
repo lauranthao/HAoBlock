@@ -144,6 +144,70 @@ final class ProxyController: ObservableObject {
         }
     }
 
+    /// 按需开关：按 Wi-Fi / 蜂窝 / 指定 Wi-Fi 自动开停隧道。
+    /// always 时关掉按需，完全手动。保存后系统立即按规则判断。
+    func applyOnDemand() {
+        guard loaded else { return }
+        let mode = SharedStore.onDemandMode
+        switch mode {
+        case "wifiOnly":
+            let connect = NEOnDemandRuleConnect()
+            connect.interfaceTypeMatch = .wiFi
+            let disconnect = NEOnDemandRuleDisconnect()
+            disconnect.interfaceTypeMatch = .cellular
+            manager.onDemandRules = [connect, disconnect]
+            manager.isOnDemandEnabled = true
+            manager.isEnabled = true
+        case "cellularOnly":
+            let connect = NEOnDemandRuleConnect()
+            connect.interfaceTypeMatch = .cellular
+            let disconnect = NEOnDemandRuleDisconnect()
+            disconnect.interfaceTypeMatch = .wiFi
+            manager.onDemandRules = [connect, disconnect]
+            manager.isOnDemandEnabled = true
+            manager.isEnabled = true
+        case "ssidOnly":
+            let ssids = SharedStore.onDemandSSIDs.filter { !$0.isEmpty }
+            guard !ssids.isEmpty else {
+                manager.isOnDemandEnabled = false
+                break
+            }
+            let connect = NEOnDemandRuleConnect()
+            connect.interfaceTypeMatch = .wiFi
+            connect.ssidMatch = ssids
+            let disconnect = NEOnDemandRuleDisconnect()
+            manager.onDemandRules = [connect, disconnect]
+            manager.isOnDemandEnabled = true
+            manager.isEnabled = true
+        default:
+            manager.isOnDemandEnabled = false
+        }
+        _ = ensureTunnelProtocol()
+        manager.saveToPreferences { [weak self] error in
+            Task { @MainActor in
+                if let error {
+                    self?.errorMessage = ProxyController.chineseMessage(for: error)
+                }
+                self?.refreshStatus()
+            }
+        }
+    }
+
+    /// 设置改了（上游/回应方式）：先存配置；隧道开着时扩展会热重载，
+    /// 应用组被剥读不到版本戳时重启隧道兜底。
+    func applySettings() {
+        guard loaded else { return }
+        _ = ensureTunnelProtocol()
+        manager.saveToPreferences { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if !SharedStore.appGroupAvailable, self.isOn {
+                    self.applyRuleChanges()
+                }
+            }
+        }
+    }
+
     // MARK: - 私有
 
     private func refreshStatus() {
@@ -161,16 +225,17 @@ final class ProxyController: ObservableObject {
            proto.providerBundleIdentifier == Self.providerBundleIdentifier,
            proto.serverAddress == "10.8.0.1" {
             let upstream = SharedStore.loadUpstreamDNS()
-            if proto.providerConfiguration?["upstreamDNS"] as? String == upstream {
+            if proto.providerConfiguration?["upstreamDNS"] as? String == upstream,
+               proto.providerConfiguration?["responseMode"] as? String == SharedStore.responseMode {
                 return false
             }
-            proto.providerConfiguration = ["upstreamDNS": upstream]
+            proto.providerConfiguration = ["upstreamDNS": upstream, "responseMode": SharedStore.responseMode]
             return true
         }
         let proto = NETunnelProviderProtocol()
         proto.providerBundleIdentifier = Self.providerBundleIdentifier
         proto.serverAddress = "10.8.0.1"
-        proto.providerConfiguration = ["upstreamDNS": SharedStore.loadUpstreamDNS()]
+        proto.providerConfiguration = ["upstreamDNS": SharedStore.loadUpstreamDNS(), "responseMode": SharedStore.responseMode]
         manager.protocolConfiguration = proto
         return true
     }

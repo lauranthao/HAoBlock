@@ -113,6 +113,6 @@ struct RulesView: View {
 
     private func save() {
         SharedStore.saveCustomLists(block: Set(blockList), allow: Set(allowList))
-        proxy.applyRuleChanges()
+        if !SharedStore.appGroupAvailable { proxy.applyRuleChanges() }
     }
 }
