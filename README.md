@@ -23,7 +23,14 @@ iOS 本地 DNS 去广告：打开开关后，系统会建立一条只走 DNS 查
 
 - Codemagic：`primary`（模拟器构建 + 单元测试）、`ipa`（未签名 Release 包 + ldid 签名 + 打包）。
 - 直装：IPA 用 ldid 带上 `packet-tunnel` 与 App Group entitlements 签名后，经 LCSign 自签安装。没有这两个 entitlement，系统不会启动隧道扩展。
-- 部署目标 iOS 18.0，版本 0.1.0 build 4。
+- 部署目标 iOS 18.0，版本 0.1.0 build 5。
+
+## build 5 新增
+
+- 新增「网易云广告」分类（默认开）：网易云自有广告素材域名（iadmusicmat.music.126.net、admusicpic.music.126.net、iadmat.nosdn.127.net 等）+ 它的 HTTPDNS 域名（httpdns.n.netease.com 等，拦掉逼它回系统 DNS 解析）。
+- 「广告联盟」补齐后缀：穿山甲 pangolin-sdk-toutiao1~5/-b、pglstatp-toutiao.com，优量汇 gdtimg.com/ugdtimg.com/pgdt.gtimg.cn，快手 e.kuaishou.com/e.kuaishou.cn/adkwai.com/kuaishouzt.com，百度 mobads/afd。基础规则多是精确主机名，新子域靠后缀整组拦。
+- 隧道补 IPv6：假 DNS 地址 fd00:8808::1，只接这一条路由，IPv6 网络下 DNS 查询不再绕开隧道。
+- 网易云仍可能拦不住的部分：开屏配置走 interface.music.163.com 的 /eapi/ad 路径，与音乐接口同域名，DNS 层拦它会断音乐；已缓存的开屏素材要清网易云缓存才消失；应用若用写死 IP 直连 HTTPDNS 或广告服务器，不走系统 DNS，DNS 隧道够不到。
 
 ## build 4 新增
 
