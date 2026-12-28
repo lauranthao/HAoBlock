@@ -182,6 +182,9 @@ public enum PacketBuilder {
     /// 载荷换成给定的 DNS 报文，长度与两个校验和重算。
     /// 请求包不是 IPv4/UDP 时返回 nil。
     public static func buildUDPResponse(requestPacket: Data, dnsPayload: Data) -> Data? {
+        if let first = requestPacket.first, first >> 4 == 6 {
+            return buildUDPResponse6(requestPacket: requestPacket, dnsPayload: dnsPayload)
+        }
         guard let ip = parseIPv4(requestPacket), ip.protocolNumber == ipProtocolUDP,
               let udp = parseUDP(ip.payload) else { return nil }
         var segment = Data()
@@ -200,6 +203,9 @@ public enum PacketBuilder {
     /// SYN 包：ack = seq + 1、seq = 0；已建连的包：ack = seq + 载荷长度、
     /// seq = 对方 ack。请求包不是 IPv4/TCP 时返回 nil。
     public static func buildTCPRST(requestPacket: Data) -> Data? {
+        if let first = requestPacket.first, first >> 4 == 6 {
+            return buildTCPRST6(requestPacket: requestPacket)
+        }
         guard let ip = parseIPv4(requestPacket), ip.protocolNumber == ipProtocolTCP,
               let tcp = parseTCP(ip.payload) else { return nil }
         let isSYN = (tcp.flags & 0x02) != 0
@@ -221,6 +227,122 @@ public enum PacketBuilder {
         segment[16] = UInt8(sum >> 8)
         segment[17] = UInt8(sum & 0xFF)
         return buildIPv4Packet(sourceAddress: ip.destinationAddress, destinationAddress: ip.sourceAddress, protocolNumber: ipProtocolTCP, payload: segment)
+    }
+
+    // MARK: - IPv6
+
+    /// 隧道里的假 DNS IPv6 地址 fd00:8808::1 / 客户端 fd00:8808::2。
+    /// 只把发往 ::1 的 DNS 查询送进隧道，防 IPv6 网络下系统改用
+    /// 路由器下发的 IPv6 DNS 绕开拦截。
+    public static let tunnelDNSAddress6: [UInt8] =
+        [0xFD, 0x00, 0x88, 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+    public static let tunnelClientAddress6: [UInt8] =
+        [0xFD, 0x00, 0x88, 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]
+
+    public struct IPv6Info {
+        public let sourceAddress: [UInt8]
+        public let destinationAddress: [UInt8]
+        /// 下一首部（17=UDP，6=TCP；扩展头不解析，原样报出由调用方丢弃）。
+        public let nextHeader: UInt8
+        public let payload: Data
+    }
+
+    /// 解析 IPv6 包：版本号不是 6、载荷长度越界都算解析失败。
+    public static func parseIPv6(_ packet: Data) -> IPv6Info? {
+        let bytes = [UInt8](packet)
+        guard bytes.count >= 40, bytes[0] >> 4 == 6 else { return nil }
+        let payloadLength = Int(u16(bytes, 4))
+        guard payloadLength >= 0, 40 + payloadLength <= bytes.count else { return nil }
+        return IPv6Info(
+            sourceAddress: Array(bytes[8..<24]),
+            destinationAddress: Array(bytes[24..<40]),
+            nextHeader: bytes[6],
+            payload: Data(bytes[40..<(40 + payloadLength)])
+        )
+    }
+
+    /// IPv6 UDP/TCP 校验和：伪首部（源、目的、载荷长度、下一首部）+ 段。
+    public static func transportChecksum6(sourceAddress: [UInt8], destinationAddress: [UInt8],
+                                          protocolNumber: UInt8, segment: Data) -> UInt16 {
+        var pseudo = Data(sourceAddress)
+        pseudo.append(contentsOf: destinationAddress)
+        pseudo.append(contentsOf: u32Bytes(UInt32(segment.count)))
+        pseudo.append(contentsOf: [0x00, 0x00, 0x00, protocolNumber])
+        pseudo.append(segment)
+        let result = checksum(pseudo)
+        // UDP 里 0 表示没算校验和，算出 0 时发 0xFFFF；TCP 的 0 合法。
+        return (result == 0 && protocolNumber == ipProtocolUDP) ? 0xFFFF : result
+    }
+
+    /// 构造一个 IPv6 包：40 字节头（无扩展头）+ 载荷。
+    public static func buildIPv6Packet(sourceAddress: [UInt8], destinationAddress: [UInt8],
+                                       protocolNumber: UInt8, payload: Data) -> Data {
+        var packet = Data()
+        packet.append(contentsOf: [0x60, 0x00, 0x00, 0x00]) // 版本 6
+        packet.append(contentsOf: u16Bytes(UInt16(payload.count)))
+        packet.append(protocolNumber)
+        packet.append(64) // 跳数限制
+        packet.append(contentsOf: sourceAddress)
+        packet.append(contentsOf: destinationAddress)
+        packet.append(payload)
+        return packet
+    }
+
+    /// 构造一个 IPv6/UDP 包：校验和已算好。
+    public static func buildIPv6UDPPacket(sourceAddress: [UInt8], destinationAddress: [UInt8],
+                                          sourcePort: UInt16, destinationPort: UInt16, payload: Data) -> Data {
+        var segment = Data()
+        segment.append(contentsOf: u16Bytes(sourcePort))
+        segment.append(contentsOf: u16Bytes(destinationPort))
+        segment.append(contentsOf: u16Bytes(UInt16(8 + payload.count)))
+        segment.append(contentsOf: [0x00, 0x00])
+        segment.append(payload)
+        let sum = transportChecksum6(sourceAddress: sourceAddress, destinationAddress: destinationAddress,
+                                     protocolNumber: ipProtocolUDP, segment: segment)
+        segment[6] = UInt8(sum >> 8)
+        segment[7] = UInt8(sum & 0xFF)
+        return buildIPv6Packet(sourceAddress: sourceAddress, destinationAddress: destinationAddress,
+                               protocolNumber: ipProtocolUDP, payload: segment)
+    }
+
+    private static func buildUDPResponse6(requestPacket: Data, dnsPayload: Data) -> Data? {
+        guard let ip = parseIPv6(requestPacket), ip.nextHeader == ipProtocolUDP,
+              let udp = parseUDP(ip.payload) else { return nil }
+        var segment = Data()
+        segment.append(contentsOf: u16Bytes(udp.destinationPort))
+        segment.append(contentsOf: u16Bytes(udp.sourcePort))
+        segment.append(contentsOf: u16Bytes(UInt16(8 + dnsPayload.count)))
+        segment.append(contentsOf: [0x00, 0x00])
+        segment.append(dnsPayload)
+        let sum = transportChecksum6(sourceAddress: ip.destinationAddress, destinationAddress: ip.sourceAddress,
+                                     protocolNumber: ipProtocolUDP, segment: segment)
+        segment[6] = UInt8(sum >> 8)
+        segment[7] = UInt8(sum & 0xFF)
+        return buildIPv6Packet(sourceAddress: ip.destinationAddress, destinationAddress: ip.sourceAddress,
+                               protocolNumber: ipProtocolUDP, payload: segment)
+    }
+
+    private static func buildTCPRST6(requestPacket: Data) -> Data? {
+        guard let ip = parseIPv6(requestPacket), ip.nextHeader == ipProtocolTCP,
+              let tcp = parseTCP(ip.payload) else { return nil }
+        let isSYN = (tcp.flags & 0x02) != 0
+        var segment = Data()
+        segment.append(contentsOf: u16Bytes(tcp.destinationPort))
+        segment.append(contentsOf: u16Bytes(tcp.sourcePort))
+        segment.append(contentsOf: u32Bytes(isSYN ? 0 : tcp.acknowledgmentNumber))
+        segment.append(contentsOf: u32Bytes(isSYN ? tcp.sequenceNumber &+ 1
+                                                  : tcp.sequenceNumber &+ UInt32(tcp.payload.count)))
+        segment.append(0x50)
+        segment.append(0x14) // RST + ACK
+        segment.append(contentsOf: [0x00, 0x00])
+        segment.append(contentsOf: [0x00, 0x00])
+        segment.append(contentsOf: [0x00, 0x00])
+        let sum = transportChecksum6(sourceAddress: ip.destinationAddress, destinationAddress: ip.sourceAddress,
+                                     protocolNumber: ipProtocolTCP, segment: segment)
+        segment[16] = UInt8(sum >> 8)
+        segment[17] = UInt8(sum & 0xFF)
+        return buildIPv6Packet(sourceAddress: ip.destinationAddress, destinationAddress: ip.sourceAddress,
+                               protocolNumber: ipProtocolTCP, payload: segment)
     }
 
     // MARK: - 地址

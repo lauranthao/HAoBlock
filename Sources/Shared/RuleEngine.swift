@@ -195,11 +195,44 @@ public struct RuleCategory: Identifiable {
                 "doubleclick.net", "googlesyndication.com", "googleadservices.com",
                 "adnxs.com", "amazon-adsystem.com", "taboola.com", "outbrain.com",
                 "criteo.com", "moatads.com", "adsrvr.org", "pangle.io",
-                "pangolin-sdk-toutiao.com", "gdt.qq.com", "e.qq.com",
-                "ad.qq.com", "tanx.com", "alimama.com", "union.baidu.com",
-                "cpro.baidu.com", "pos.baidu.com", "ads.yahoo.com",
+                // 穿山甲：基础规则多是精确主机名，新子域会漏，后缀整组拦。
+                "pangolin-sdk-toutiao.com", "pangolin-sdk-toutiao1.com",
+                "pangolin-sdk-toutiao2.com", "pangolin-sdk-toutiao3.com",
+                "pangolin-sdk-toutiao4.com", "pangolin-sdk-toutiao5.com",
+                "pangolin-sdk-toutiao-b.com", "pangolin-dsp-toutiao.com",
+                "pglstatp-toutiao.com", "ad.toutiao.com", "csjbi.com",
+                // 优量汇（广点通）：投放 + 素材域名。
+                "gdt.qq.com", "e.qq.com", "ad.qq.com",
+                "gdtimg.com", "ugdtimg.com", "pgdt.gtimg.cn",
+                // 快手联盟：投放 + 素材域名（不拦 kuaishou.com 本体）。
+                "e.kuaishou.com", "e.kuaishou.cn", "adkwai.com",
+                "adukwai.com", "adbkwai.com", "kuaishouzt.com",
+                "tanx.com", "alimama.com", "union.baidu.com",
+                "cpro.baidu.com", "pos.baidu.com", "mobads.baidu.com",
+                "afd.baidu.com", "ads.yahoo.com",
                 "advertising.com", "smartadserver.com", "openx.net",
                 "pubmatic.com", "rubiconproject.com", "casalemedia.com",
+            ]
+        ),
+        RuleCategory(
+            id: "neteaseMusicAds",
+            title: "网易云广告",
+            detail: "网易云音乐自有广告素材域名，并拦它的 HTTPDNS 域名，逼它回系统 DNS 解析（广告素材才拦得住）。开屏配置走音乐接口同域名下发、素材可能已缓存，清网易云缓存后才见效。关掉后恢复 HTTPDNS。",
+            defaultOn: true,
+            domains: [
+                // 自有广告素材（图片/视频）。
+                "admusicpic.music.126.net", "iadmusicmat.music.126.net",
+                "iadmusicmatvideo.music.126.net", "ads.music.126.net",
+                "iadmat.nosdn.127.net", "iadmatvideo.nosdn.127.net",
+                "iadmatapk.nosdn.127.net", "yt-adp.nosdn.127.net",
+                "yt-adp.ws.126.net", "pg-ad-b1.nosdn.127.net",
+                "pg-ad-b1.ws.126.net", "pg-ad-b2.ws.126.net",
+                "ad.bn.netease.com", "iad.g.163.com", "adgeo.163.com",
+                // HTTPDNS：走它解析就绕开系统 DNS，广告域名拦不到。
+                // 拦掉后应用应回落系统 DNS；若它用写死 IP 直连 HTTPDNS，
+                // DNS 隧道仍够不到（见 README）。
+                "httpdns.n.netease.com", "httpdns.music.163.com",
+                "httpdns-sdk.n.netease.com",
             ]
         ),
         RuleCategory(
