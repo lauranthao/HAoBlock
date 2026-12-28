@@ -54,6 +54,36 @@ public enum DNSMessage {
         buildResponse(for: query, question: question, rcode: 2)
     }
 
+    /// 构造空地址应答：A 回 0.0.0.0、AAAA 回 ::，TTL 60 秒。
+    /// 有些应用对 NXDOMAIN 反复重试，空地址能让它更快放弃。
+    /// 其它查询类型没有空地址可回，退回 NXDOMAIN。
+    public static func buildZeroResponse(for query: Data, question: DNSQuestion) -> Data? {
+        let rdata: [UInt8]
+        switch question.qtype {
+        case 1: rdata = [0, 0, 0, 0]
+        case 28: rdata = [UInt8](repeating: 0, count: 16)
+        default: return buildNXDOMAINResponse(for: query, question: question)
+        }
+        guard query.count >= 12, 12 + question.length <= query.count else { return nil }
+        var out = Data()
+        out.append(contentsOf: [UInt8(question.id >> 8), UInt8(question.id & 0xFF)])
+        let queryFlags = u16(query, 2)
+        let flags: UInt16 = 0x8000 | (queryFlags & 0x0100) | 0x0080
+        out.append(contentsOf: [UInt8(flags >> 8), UInt8(flags & 0xFF)])
+        out.append(contentsOf: [0x00, 0x01]) // QDCOUNT = 1
+        out.append(contentsOf: [0x00, 0x01]) // ANCOUNT = 1
+        out.append(contentsOf: [0x00, 0x00])
+        out.append(contentsOf: [0x00, 0x00])
+        out.append(query[12..<(12 + question.length)])
+        out.append(contentsOf: [0xC0, 0x0C]) // 名字压缩指针指回问题段
+        out.append(contentsOf: [UInt8(question.qtype >> 8), UInt8(question.qtype & 0xFF)])
+        out.append(contentsOf: [UInt8(question.qclass >> 8), UInt8(question.qclass & 0xFF)])
+        out.append(contentsOf: [0x00, 0x00, 0x00, 0x3C]) // TTL 60
+        out.append(contentsOf: [UInt8(rdata.count >> 8), UInt8(rdata.count & 0xFF)])
+        out.append(contentsOf: rdata)
+        return out
+    }
+
     private static func buildResponse(for query: Data, question: DNSQuestion, rcode: UInt16) -> Data? {
         guard query.count >= 12, 12 + question.length <= query.count else { return nil }
         var out = Data()

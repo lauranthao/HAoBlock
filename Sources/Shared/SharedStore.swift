@@ -12,6 +12,17 @@ public enum SharedStore {
     public static let statsLastBlockedKey = "statsLastBlockedDomain"
     public static let statsLastBlockedAtKey = "statsLastBlockedAt"
     public static let upstreamDNSKey = "upstreamDNS"
+    /// 规则版本戳：App 改任何规则/设置都 bump，扩展定期检查，
+    /// 变了就热重载，不用重启隧道。应用组被剥时扩展读不到，仍靠重启生效。
+    public static let rulesVersionKey = "rulesVersion"
+
+    public static func bumpRulesVersion() {
+        defaults.set(Date().timeIntervalSince1970, forKey: rulesVersionKey)
+    }
+
+    public static var rulesVersion: Double {
+        defaults.double(forKey: rulesVersionKey)
+    }
     public static let defaultUpstreamDNS = "223.5.5.5"
 
     /// 上游 DNS：App 里可改，扩展启动时从共享区读。默认 223.5.5.5。
@@ -22,6 +33,7 @@ public enum SharedStore {
 
     public static func saveUpstreamDNS(_ value: String) {
         defaults.set(value.trimmingCharacters(in: .whitespacesAndNewlines), forKey: upstreamDNSKey)
+        bumpRulesVersion()
     }
 
     public static let updatedBlocklistFileName = "updated-blocklist.txt"
@@ -86,6 +98,7 @@ public enum SharedStore {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)
             try JSONEncoder().encode(metadata).write(to: metaURL, options: .atomic)
+            bumpRulesVersion()
             return true
         } catch {
             return false
@@ -107,6 +120,7 @@ public enum SharedStore {
         let d = defaults
         d.set(Array(block).sorted(), forKey: customBlockKey)
         d.set(Array(allow).sorted(), forKey: customAllowKey)
+        bumpRulesVersion()
     }
 
     public static func loadStats() -> (blocked: Int, total: Int, lastBlocked: String?, lastBlockedAt: Date?) {
@@ -117,5 +131,171 @@ public enum SharedStore {
             d.string(forKey: statsLastBlockedKey),
             d.object(forKey: statsLastBlockedAtKey) as? Date
         )
+    }
+}
+
+// MARK: - build 4：分类开关 / 拦截日志 / 每日统计 / 设置 / 配置导入导出
+
+extension SharedStore {
+    public static let categoryStatesKey = "categoryStates"
+    public static let blockLogKey = "blockLog"
+    public static let dailyStatsKey = "dailyStats"
+    public static let autoUpdateKey = "autoUpdateRules"
+    public static let autoUpdateIntervalDaysKey = "autoUpdateIntervalDays"
+    public static let onDemandModeKey = "onDemandMode"
+    public static let onDemandSSIDsKey = "onDemandSSIDs"
+    public static let responseModeKey = "blockResponseMode"
+
+    /// 规则分类开关：key 是分类 id，缺省用分类自己的默认值。
+    public static func loadCategoryStates() -> [String: Bool] {
+        defaults.dictionary(forKey: categoryStatesKey) as? [String: Bool] ?? [:]
+    }
+
+    public static func saveCategoryStates(_ states: [String: Bool]) {
+        defaults.set(states, forKey: categoryStatesKey)
+        bumpRulesVersion()
+    }
+
+    /// 一条拦截日志：按域名聚合次数，最近一次时间。
+    public struct BlockLogEntry: Codable, Identifiable {
+        public var id: String { domain }
+        public let domain: String
+        public var count: Int
+        public var lastAt: Date
+        public init(domain: String, count: Int, lastAt: Date) {
+            self.domain = domain
+            self.count = count
+            self.lastAt = lastAt
+        }
+    }
+
+    public static func loadBlockLog() -> [BlockLogEntry] {
+        guard let data = defaults.data(forKey: blockLogKey),
+              let entries = try? JSONDecoder().decode([BlockLogEntry].self, from: data) else { return [] }
+        return entries.sorted { $0.lastAt > $1.lastAt }
+    }
+
+    public static func saveBlockLog(_ entries: [BlockLogEntry]) {
+        if let data = try? JSONEncoder().encode(Array(entries.prefix(200))) {
+            defaults.set(data, forKey: blockLogKey)
+        }
+    }
+
+    public static func clearBlockLog() {
+        defaults.removeObject(forKey: blockLogKey)
+    }
+
+    /// 每日统计：key 是 yyyy-MM-dd，只留最近 14 天。
+    public struct DailyStat: Codable, Identifiable {
+        public var id: String { day }
+        public let day: String
+        public var blocked: Int
+        public var total: Int
+        public init(day: String, blocked: Int, total: Int) {
+            self.day = day
+            self.blocked = blocked
+            self.total = total
+        }
+    }
+
+    public static func dayKey(for date: Date = Date()) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: date)
+    }
+
+    public static func loadDailyStats() -> [DailyStat] {
+        guard let data = defaults.data(forKey: dailyStatsKey),
+              let stats = try? JSONDecoder().decode([DailyStat].self, from: data) else { return [] }
+        return stats.sorted { $0.day < $1.day }
+    }
+
+    public static func saveDailyStats(_ stats: [DailyStat]) {
+        if let data = try? JSONEncoder().encode(Array(stats.sorted { $0.day > $1.day }.prefix(14))) {
+            defaults.set(data, forKey: dailyStatsKey)
+        }
+    }
+
+    // MARK: 设置
+
+    public static var autoUpdateEnabled: Bool {
+        get { defaults.object(forKey: autoUpdateKey) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: autoUpdateKey) }
+    }
+
+    public static var autoUpdateIntervalDays: Int {
+        get { max(1, defaults.object(forKey: autoUpdateIntervalDaysKey) as? Int ?? 7) }
+        set { defaults.set(max(1, newValue), forKey: autoUpdateIntervalDaysKey) }
+    }
+
+    /// 按需开关模式：always / wifiOnly / cellularOnly / ssidOnly。
+    public static var onDemandMode: String {
+        get { defaults.string(forKey: onDemandModeKey) ?? "always" }
+        set { defaults.set(newValue, forKey: onDemandModeKey) }
+    }
+
+    public static var onDemandSSIDs: [String] {
+        get { defaults.stringArray(forKey: onDemandSSIDsKey) ?? [] }
+        set { defaults.set(newValue, forKey: onDemandSSIDsKey) }
+    }
+
+    /// 拦截回应方式：nxdomain / zero（回 0.0.0.0 或 ::）。
+    public static var responseMode: String {
+        get { defaults.string(forKey: responseModeKey) ?? "nxdomain" }
+        set { defaults.set(newValue, forKey: responseModeKey); bumpRulesVersion() }
+    }
+
+    // MARK: 配置导入导出
+
+    public struct ExportedConfig: Codable {
+        public var version: Int = 1
+        public var customBlock: [String]
+        public var customAllow: [String]
+        public var categoryStates: [String: Bool]
+        public var upstreamDNS: String
+        public var autoUpdate: Bool
+        public var autoUpdateIntervalDays: Int
+        public var onDemandMode: String
+        public var onDemandSSIDs: [String]
+        public var responseMode: String
+    }
+
+    public static func exportConfig() -> ExportedConfig {
+        let custom = loadCustomLists()
+        return ExportedConfig(
+            customBlock: custom.block.sorted(),
+            customAllow: custom.allow.sorted(),
+            categoryStates: loadCategoryStates(),
+            upstreamDNS: loadUpstreamDNS(),
+            autoUpdate: autoUpdateEnabled,
+            autoUpdateIntervalDays: autoUpdateIntervalDays,
+            onDemandMode: onDemandMode,
+            onDemandSSIDs: onDemandSSIDs,
+            responseMode: responseMode
+        )
+    }
+
+    /// 导入配置：域名逐条校验，格式不对的丢弃并计数返回。
+    @discardableResult
+    public static func importConfig(_ config: ExportedConfig) -> Int {
+        var dropped = 0
+        func clean(_ list: [String]) -> Set<String> {
+            var out = Set<String>()
+            for raw in list {
+                let d = RuleEngine.normalize(raw)
+                if RuleEngine.isValidDomain(d) { out.insert(d) } else { dropped += 1 }
+            }
+            return out
+        }
+        saveCustomLists(block: clean(config.customBlock), allow: clean(config.customAllow))
+        saveCategoryStates(config.categoryStates)
+        saveUpstreamDNS(config.upstreamDNS)
+        autoUpdateEnabled = config.autoUpdate
+        autoUpdateIntervalDays = config.autoUpdateIntervalDays
+        onDemandMode = config.onDemandMode
+        onDemandSSIDs = config.onDemandSSIDs
+        responseMode = config.responseMode
+        return dropped
     }
 }

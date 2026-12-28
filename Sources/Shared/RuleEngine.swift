@@ -148,11 +148,83 @@ public struct RuleEngine {
         return loadBundledRules(bundle: bundle)
     }
 
-    /// 生效的完整规则引擎：基础规则 + 自定义黑白名单（白名单优先）。
+    /// 生效的完整规则引擎：基础规则 + 分类开关 + 自定义黑白名单（白名单优先）。
+    /// 分类关掉时把该类域名放进放行集，基础规则里有也真正放行；
+    /// 分类打开时把该类域名并入拦截集，基础规则没有也拦。
     /// App 和扩展都走这个入口。
     public static func loadEffectiveRules(bundle: Bundle = .main) -> RuleEngine {
-        let base = effectiveBaseRules(bundle: bundle)
+        var blocked = effectiveBaseRules(bundle: bundle)
         let custom = SharedStore.loadCustomLists()
-        return RuleEngine(blocked: base.union(custom.block), allowed: custom.allow)
+        blocked.formUnion(custom.block)
+        var allowed = custom.allow
+        let states = SharedStore.loadCategoryStates()
+        for category in RuleCategory.all {
+            let on = states[category.id] ?? category.defaultOn
+            if on {
+                blocked.formUnion(category.domains)
+            } else {
+                allowed.formUnion(category.domains)
+            }
+        }
+        // DoH 上游自己的域名绝不能拦，否则加密查询自己先断。
+        allowed.formUnion(dohExemptDomains)
+        return RuleEngine(blocked: blocked, allowed: allowed)
     }
+
+    /// DoH 端点域名豁免名单（与设置里的 DoH 预设对应）。
+    public static let dohExemptDomains: Set<String> = [
+        "dns.alidns.com", "doh.pub", "cloudflare-dns.com", "dns.google",
+    ]
+}
+
+/// 规则分类：每类一份人工整理的知名域名后缀，开关真生效（见上）。
+public struct RuleCategory: Identifiable {
+    public let id: String
+    public let title: String
+    public let detail: String
+    public let defaultOn: Bool
+    public let domains: Set<String>
+
+    public static let all: [RuleCategory] = [
+        RuleCategory(
+            id: "adNetworks",
+            title: "广告联盟",
+            detail: "开屏、插屏、信息流广告的投放域名。关掉后这类广告会回来。",
+            defaultOn: true,
+            domains: [
+                "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+                "adnxs.com", "amazon-adsystem.com", "taboola.com", "outbrain.com",
+                "criteo.com", "moatads.com", "adsrvr.org", "pangle.io",
+                "pangolin-sdk-toutiao.com", "gdt.qq.com", "e.qq.com",
+                "ad.qq.com", "tanx.com", "alimama.com", "union.baidu.com",
+                "cpro.baidu.com", "pos.baidu.com", "ads.yahoo.com",
+                "advertising.com", "smartadserver.com", "openx.net",
+                "pubmatic.com", "rubiconproject.com", "casalemedia.com",
+            ]
+        ),
+        RuleCategory(
+            id: "tracking",
+            title: "追踪统计",
+            detail: "行为统计与埋点域名。关掉后应用能正常上报统计。",
+            defaultOn: true,
+            domains: [
+                "umeng.com", "umtrack.com", "sensorsdata.cn", "growingio.com",
+                "talkingdata.com", "mixpanel.com", "amplitude.com", "segment.io",
+                "hotjar.com", "fullstory.com", "chartbeat.com", "quantserve.com",
+                "scorecardresearch.com", "google-analytics.com",
+                "analytics.google.com", "bugly.qq.com", "crashlytics.com",
+                "app-measurement.com", "firebase-settings.crashlytics.com",
+            ]
+        ),
+        RuleCategory(
+            id: "push",
+            title: "推送服务",
+            detail: "第三方推送通道。打开拦截后，靠这些通道的应用可能收不到推送，默认关。",
+            defaultOn: false,
+            domains: [
+                "igexin.com", "getui.com", "jpush.cn", "jiguang.cn",
+                "umengpush.com", "push.baidu.com", "xmpush.xiaomi.com",
+            ]
+        ),
+    ]
 }
