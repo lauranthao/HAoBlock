@@ -47,6 +47,10 @@ jobs:
               # Extension first, then the app binary.
               ldid -SSources/HAoBlockDNSProxy/HAoBlockDNSProxy.entitlements \
                 "$APP_PATH/PlugIns/HAoBlockDNSProxy.appex/HAoBlockDNSProxy"
+              if [ -f "$APP_PATH/PlugIns/HAoBlockWidget.appex/HAoBlockWidget" ]; then
+                ldid -SSources/HAoBlockWidget/HAoBlockWidget.entitlements \
+                  "$APP_PATH/PlugIns/HAoBlockWidget.appex/HAoBlockWidget"
+              fi
               ldid -SSources/HAoBlock/HAoBlock.entitlements \
                 "$APP_PATH/HAoBlock"
               echo "ldid signing done; app entitlements:"
