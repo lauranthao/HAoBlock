@@ -16,6 +16,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var upstream = SharedStore.defaultUpstreamDNS
     private var stats = StatsRecorder()
     private var stopped = false
+    private var responseMode = "nxdomain"
+    private var loadedRulesVersion: Double = 0
+    private var lastReloadCheck = Date.distantPast
+    /// 普通 DNS 竞速的备用上游：主上游慢/挂时谁先答用谁。
+    private static let backupUpstream = "119.29.29.29"
+    /// DoH 主机名解析的兜底明文上游，防查询绕回隧道死循环。
+    private static let bootstrapUpstream = "223.5.5.5"
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         stopped = false
@@ -27,6 +34,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         } else {
             upstream = SharedStore.loadUpstreamDNS()
         }
+        if let proto = protocolConfiguration as? NETunnelProviderProtocol,
+           let mode = proto.providerConfiguration?["responseMode"] as? String {
+            responseMode = mode
+        } else {
+            responseMode = SharedStore.responseMode
+        }
+        loadedRulesVersion = SharedStore.rulesVersion
         rules = RuleEngine.loadEffectiveRules()
         if rules.blocked.isEmpty {
             log.error("Effective blocklist is empty; only custom rules apply")
@@ -64,6 +78,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func readLoop() {
         packetFlow.readPackets { [weak self] packets, protocols in
             guard let self, !self.stopped else { return }
+            self.maybeReloadRules()
             for (packet, proto) in zip(packets, protocols) {
                 self.handlePacket(packet, protocolNumber: proto)
             }
@@ -95,6 +110,21 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         _ = packetFlow.writePackets([packet], withProtocols: [protocolNumber])
     }
 
+    /// App 改了规则/设置会 bump 版本戳；每 15 秒查一次，变了热重载，
+    /// 不用重启隧道。应用组被剥时版本戳读不到（恒为 0），不误触发。
+    private func maybeReloadRules() {
+        let now = Date()
+        guard now.timeIntervalSince(lastReloadCheck) >= 15 else { return }
+        lastReloadCheck = now
+        let version = SharedStore.rulesVersion
+        guard version != 0, version != loadedRulesVersion else { return }
+        loadedRulesVersion = version
+        rules = RuleEngine.loadEffectiveRules()
+        upstream = SharedStore.loadUpstreamDNS()
+        responseMode = SharedStore.responseMode
+        log.info("Rules hot-reloaded: \(self.rules.blocked.count) blocked, upstream \(self.upstream)")
+    }
+
     // MARK: - UDP DNS
 
     private func answerUDPQuery(packet: Data, udp: PacketBuilder.UDPInfo, protocolNumber: NSNumber) {
@@ -106,7 +136,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         if rules.isBlocked(question.name) {
             stats.recordBlocked(name: question.name)
-            if let response = DNSMessage.buildNXDOMAINResponse(for: udp.payload, question: question),
+            let blockedResponse = responseMode == "zero"
+                ? DNSMessage.buildZeroResponse(for: udp.payload, question: question)
+                : DNSMessage.buildNXDOMAINResponse(for: udp.payload, question: question)
+            if let response = blockedResponse,
                let reply = PacketBuilder.buildUDPResponse(requestPacket: packet, dnsPayload: response) {
                 writePacket(reply, protocolNumber: protocolNumber)
             }
@@ -115,50 +148,85 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         forwardUDP(packet: packet, query: udp.payload, question: question, protocolNumber: protocolNumber)
     }
 
-    /// 每个查询一个独立的上游 UDP 连接，用完即弃；DNS 无状态，不需要复用。
+    /// 转发入口：上游是 https 地址走 DoH；是 IP 走明文 UDP 竞速
+    /// （主上游 + 备用上游谁先答用谁）。DoH 主机名本身的查询走
+    /// 明文兜底，防止解析 DoH 地址时绕回隧道死循环。
     private func forwardUDP(packet: Data, query: Data, question: DNSQuestion?, protocolNumber: NSNumber) {
-        let connection = NWConnection(host: NWEndpoint.Host(upstream), port: 53, using: .udp)
-        // 两个回调（上游应答、超时）都在 workQueue 上跑，串行队列本身就是互斥。
-        var responded = false
-        let timeout = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            guard !responded else { return }
-            responded = true
-            if let question, let servfail = DNSMessage.buildSERVFAILResponse(for: query, question: question),
-               let reply = PacketBuilder.buildUDPResponse(requestPacket: packet, dnsPayload: servfail) {
+        let isDoHHost = question.map { RuleEngine.dohExemptDomains.contains($0.name) } ?? false
+        if upstream.hasPrefix("https://"), !isDoHHost, let url = URL(string: upstream) {
+            forwardDoH(url: url, packet: packet, query: query, question: question, protocolNumber: protocolNumber)
+            return
+        }
+        let primary = upstream.hasPrefix("https://") ? Self.bootstrapUpstream : upstream
+        var servers = [primary]
+        if primary != Self.backupUpstream { servers.append(Self.backupUpstream) }
+        forwardPlain(servers: servers, packet: packet, query: query, question: question, protocolNumber: protocolNumber)
+    }
+
+    /// DoH（RFC 8484）：POST application/dns-message。失败回 SERVFAIL，
+    /// 不悄悄降级明文——选了加密就不该被偷偷改回明文。
+    private func forwardDoH(url: URL, packet: Data, query: Data, question: DNSQuestion?, protocolNumber: NSNumber) {
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        request.httpMethod = "POST"
+        request.httpBody = query
+        request.setValue("application/dns-message", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/dns-message", forHTTPHeaderField: "Accept")
+        let task = URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
+            guard let self, !self.stopped else { return }
+            let ok = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+            if ok, let data, !data.isEmpty,
+               let reply = PacketBuilder.buildUDPResponse(requestPacket: packet, dnsPayload: data) {
+                self.writePacket(reply, protocolNumber: protocolNumber)
+            } else if let question,
+                      let servfail = DNSMessage.buildSERVFAILResponse(for: query, question: question),
+                      let reply = PacketBuilder.buildUDPResponse(requestPacket: packet, dnsPayload: servfail) {
                 self.writePacket(reply, protocolNumber: protocolNumber)
             }
-            connection.cancel()
         }
-        workQueue.asyncAfter(deadline: .now() + 5, execute: timeout)
-        connection.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
-            switch state {
-            case .ready:
-                connection.send(content: query, completion: .contentProcessed { _ in })
-                connection.receiveMessage { content, _, _, _ in
-                    timeout.cancel()
-                    guard !responded else { return }
-                    responded = true
-                    if let content,
-                       let reply = PacketBuilder.buildUDPResponse(requestPacket: packet, dnsPayload: content) {
-                        self.writePacket(reply, protocolNumber: protocolNumber)
-                    }
-                    connection.cancel()
-                }
-            case .failed:
-                timeout.cancel()
-                guard !responded else { return }
-                responded = true
-                if let question, let servfail = DNSMessage.buildSERVFAILResponse(for: query, question: question),
-                   let reply = PacketBuilder.buildUDPResponse(requestPacket: packet, dnsPayload: servfail) {
-                    self.writePacket(reply, protocolNumber: protocolNumber)
-                }
-                connection.cancel()
-            default:
-                break
+        task.resume()
+    }
+
+    /// 明文转发：每个上游一个独立 UDP 连接竞速，第一个应答生效，
+    /// 其余取消；5 秒都没答回 SERVFAIL。
+    private func forwardPlain(servers: [String], packet: Data, query: Data, question: DNSQuestion?, protocolNumber: NSNumber) {
+        var responded = false
+        var connections: [NWConnection] = []
+        func finish(_ payload: Data?) {
+            guard !responded else { return }
+            responded = true
+            if let payload,
+               let reply = PacketBuilder.buildUDPResponse(requestPacket: packet, dnsPayload: payload) {
+                writePacket(reply, protocolNumber: protocolNumber)
+            } else if payload == nil, let question,
+                      let servfail = DNSMessage.buildSERVFAILResponse(for: query, question: question),
+                      let reply = PacketBuilder.buildUDPResponse(requestPacket: packet, dnsPayload: servfail) {
+                writePacket(reply, protocolNumber: protocolNumber)
             }
+            connections.forEach { $0.cancel() }
         }
-        connection.start(queue: workQueue)
+        let timeout = DispatchWorkItem { finish(nil) }
+        workQueue.asyncAfter(deadline: .now() + 5, execute: timeout)
+        for server in servers {
+            let connection = NWConnection(host: NWEndpoint.Host(server), port: 53, using: .udp)
+            connections.append(connection)
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    connection.send(content: query, completion: .contentProcessed { _ in })
+                    connection.receiveMessage { content, _, _, _ in
+                        if let content {
+                            timeout.cancel()
+                            finish(content)
+                        }
+                    }
+                case .failed:
+                    // 一个上游挂了不算全挂，等另一个或超时。
+                    break
+                default:
+                    break
+                }
+            }
+            connection.start(queue: workQueue)
+        }
     }
 }
