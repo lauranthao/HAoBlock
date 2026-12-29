@@ -1,0 +1,174 @@
+[
+  {
+    "action": {
+      "selector": ".adsbox, .ad-banner, #ad-container, .adsbygoogle, .google-ad, .ad-container, .ad-wrapper, .ad-slot, .advertisement, .ad-placeholder, [id^=\"div-gpt-ad\"], [class*=\"ad-banner\"], .sponsored-ad, .ad-label",
+      "type": "css-display-none"
+    },
+    "trigger": {
+      "url-filter": ".*"
+    }
+  },
+  {
+    "action": {
+      "selector": "ins.adsbygoogle, iframe[src*=\"doubleclick\"], iframe[src*=\"googlesyndication\"], iframe[id^=\"google_ads\"], .taboola, .outbrain, [id^=\"taboola-\"], [class*=\"outbrain\"]",
+      "type": "css-display-none"
+    },
+    "trigger": {
+      "url-filter": ".*"
+    }
+  },
+  {
+    "action": {
+      "type": "block"
+    },
+    "trigger": {
+      "resource-type": [
+        "script"
+      ],
+      "url-filter": ".*/(ads|pagead|advertisement|analytics)\\.js.*"
+    }
+  },
+  {
+    "action": {
+      "type": "block"
+    },
+    "trigger": {
+      "load-type": [
+        "third-party"
+      ],
+      "url-filter": ".*doubleclick\\.net.*"
+    }
+  },
+  {
+    "action": {
+      "type": "block"
+    },
+    "trigger": {
+      "load-type": [
+        "third-party"
+      ],
+      "url-filter": ".*googlesyndication\\.com.*"
+    }
+  },
+  {
+    "action": {
+      "type": "block"
+    },
+    "trigger": {
+      "load-type": [
+        "third-party"
+      ],
+      "url-filter": ".*googleadservices\\.com.*"
+    }
+  },
+  {
+    "action": {
+      "type": "block"
+    },
+    "trigger": {
+      "load-type": [
+        "third-party"
+      ],
+      "url-filter": ".*google-analytics\\.com.*"
+    }
+  },
+  {
+    "action": {
+      "type": "block"
+    },
+    "trigger": {
+      "load-type": [
+        "third-party"
+      ],
+      "url-filter": ".*adnxs\\.com.*"
+    }
+  },
+  {
+    "action": {
+      "type": "block"
+    },
+    "trigger": {
+      "load-type": [
+        "third-party"
+      ],
+      "url-filter": ".*amazon-adsystem\\.com.*"
+    }
+  },
+  {
+    "action": {
+      "type": "block"
+    },
+    "trigger": {
+      "load-type": [
+        "third-party"
+      ],
+      "url-filter": ".*taboola\\.com.*"
+    }
+  },
+  {
+    "action": {
+      "type": "block"
+    },
+    "trigger": {
+      "load-type": [
+        "third-party"
+      ],
+      "url-filter": ".*outbrain\\.com.*"
+    }
+  },
+  {
+    "action": {
+      "type": "block"
+    },
+    "trigger": {
+      "load-type": [
+        "third-party"
+      ],
+      "url-filter": ".*criteo\\.com.*"
+    }
+  },
+  {
+    "action": {
+      "type": "block"
+    },
+    "trigger": {
+      "load-type": [
+        "third-party"
+      ],
+      "url-filter": ".*moatads\\.com.*"
+    }
+  },
+  {
+    "action": {
+      "type": "block"
+    },
+    "trigger": {
+      "load-type": [
+        "third-party"
+      ],
+      "url-filter": ".*adsrvr\\.org.*"
+    }
+  },
+  {
+    "action": {
+      "type": "block"
+    },
+    "trigger": {
+      "load-type": [
+        "third-party"
+      ],
+      "url-filter": ".*pangolin-sdk-toutiao.*"
+    }
+  },
+  {
+    "action": {
+      "type": "block"
+    },
+    "trigger": {
+      "load-type": [
+        "third-party"
+      ],
+      "url-filter": ".*gdt\\.qq\\.com.*"
+    }
+  }
+]
