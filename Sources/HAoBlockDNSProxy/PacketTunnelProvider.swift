@@ -18,6 +18,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var stopped = false
     private var responseMode = "nxdomain"
     private var loadedRulesVersion: Double = 0
+    /// 全流量模式引擎；dns 模式为 nil。
+    private var fullTunnel: FullTunnelEngine?
+    private var tunnelMode = "dns"
     private var lastReloadCheck = Date.distantPast
     /// 普通 DNS 竞速的备用上游：主上游慢/挂时谁先答用谁。
     private static let backupUpstream = "119.29.29.29"
@@ -40,21 +43,35 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         } else {
             responseMode = SharedStore.responseMode
         }
+        if let proto = protocolConfiguration as? NETunnelProviderProtocol,
+           let mode = proto.providerConfiguration?["tunnelMode"] as? String {
+            tunnelMode = mode
+        } else {
+            tunnelMode = SharedStore.tunnelMode
+        }
         loadedRulesVersion = SharedStore.rulesVersion
         rules = RuleEngine.loadEffectiveRules()
         if rules.blocked.isEmpty {
             log.error("Effective blocklist is empty; only custom rules apply")
         }
-        // 隧道只接 DNS：假 DNS 地址 10.8.0.1，本机地址 10.8.0.2/32，
-        // 只加一条去往 10.8.0.1/32 的路由，其余流量直连。
+        let full = tunnelMode == "full"
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "10.8.0.1")
         let ipv4 = NEIPv4Settings(addresses: ["10.8.0.2"], subnetMasks: ["255.255.255.255"])
-        ipv4.includedRoutes = [NEIPv4Route(destinationAddress: "10.8.0.1", subnetMask: "255.255.255.255")]
+        if full {
+            // 全流量：默认路由进隧道，TCP 按 SNI/Host 过滤、UDP 转发。
+            ipv4.includedRoutes = [NEIPv4Route.default()]
+            settings.mtu = 1400
+        } else {
+            // 只接 DNS：只加一条去往假 DNS 地址的路由，其余流量直连。
+            ipv4.includedRoutes = [NEIPv4Route(destinationAddress: "10.8.0.1", subnetMask: "255.255.255.255")]
+        }
         settings.ipv4Settings = ipv4
-        // IPv6 同理只接假 DNS 地址一条路由：IPv6 网络下系统若改用
-        // 路由器下发的 IPv6 DNS，查询就绕开隧道、广告拦不到。
+        // IPv6 同理：dns 模式只接假 DNS 地址一条路由（防 IPv6 网络下
+        // 系统改用路由器下发的 IPv6 DNS 绕开拦截）；full 模式默认路由。
         let ipv6 = NEIPv6Settings(addresses: ["fd00:8808::2"], networkPrefixLengths: [128])
-        ipv6.includedRoutes = [NEIPv6Route(destinationAddress: "fd00:8808::1", networkPrefixLength: 128)]
+        ipv6.includedRoutes = full
+            ? [NEIPv6Route.default()]
+            : [NEIPv6Route(destinationAddress: "fd00:8808::1", networkPrefixLength: 128)]
         settings.ipv6Settings = ipv6
         let dns = NEDNSSettings(servers: ["10.8.0.1", "fd00:8808::1"])
         dns.matchDomains = [""]
@@ -66,7 +83,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 completionHandler(error)
                 return
             }
-            self.log.info("Packet tunnel started: \(self.rules.blocked.count) blocked, \(self.rules.allowed.count) allowed, upstream \(self.upstream)")
+            self.log.info("Packet tunnel started: \(self.rules.blocked.count) blocked, \(self.rules.allowed.count) allowed, upstream \(self.upstream), mode \(self.tunnelMode)")
+            if self.tunnelMode == "full" {
+                let engine = FullTunnelEngine(
+                    queue: self.workQueue,
+                    writePacket: { [weak self] packet, proto in self?.writePacket(packet, protocolNumber: proto) },
+                    rulesProvider: { [weak self] in self?.rules ?? RuleEngine() },
+                    onBlocked: { [weak self] host in
+                        self?.stats.recordQuery()
+                        self?.stats.recordBlocked(name: host)
+                    })
+                self.fullTunnel = engine
+                engine.start()
+            }
             self.readLoop()
             completionHandler(nil)
         }
@@ -74,6 +103,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         stopped = true
+        fullTunnel?.stop()
+        fullTunnel = nil
         stats.flush()
         completionHandler()
     }
@@ -85,7 +116,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard let self, !self.stopped else { return }
             self.maybeReloadRules()
             for (packet, proto) in zip(packets, protocols) {
-                self.handlePacket(packet, protocolNumber: proto)
+                if self.fullTunnel != nil {
+                    // 全流量引擎的状态只在 workQueue 上动，避免竞态。
+                    self.workQueue.async { self.handlePacket(packet, protocolNumber: proto) }
+                } else {
+                    self.handlePacket(packet, protocolNumber: proto)
+                }
             }
             self.readLoop()
         }
@@ -97,11 +133,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
         guard let ip = PacketBuilder.parseIPv4(packet) else { return }
-        // 隧道里只应有发往本机 DNS 地址的包；别的地址一律丢弃，绝不转发用户流量。
-        guard ip.destinationAddress == PacketBuilder.tunnelDNSAddress else { return }
+        if fullTunnel == nil {
+            // dns 模式：隧道里只应有发往本机 DNS 地址的包，别的丢弃。
+            guard ip.destinationAddress == PacketBuilder.tunnelDNSAddress else { return }
+        }
         if ip.protocolNumber == PacketBuilder.ipProtocolUDP,
            let udp = PacketBuilder.parseUDP(ip.payload),
            udp.destinationPort == PacketBuilder.dnsPort {
+            // 全流量模式下应用自带 DNS（发往 8.8.8.8 等）也一并拦截回答。
             answerUDPQuery(packet: packet, udp: udp, protocolNumber: protocolNumber)
         } else if ip.protocolNumber == PacketBuilder.ipProtocolTCP,
                   let tcp = PacketBuilder.parseTCP(ip.payload),
@@ -110,14 +149,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             if let rst = PacketBuilder.buildTCPRST(requestPacket: packet) {
                 writePacket(rst, protocolNumber: protocolNumber)
             }
+        } else if let fullTunnel {
+            fullTunnel.handle(packet: packet, protocolNumber: protocolNumber)
         }
-        // 其余进隧道的包一律丢弃。
+        // dns 模式其余进隧道的包一律丢弃。
     }
 
     /// IPv6 版同上：只处理发往假 DNS 地址的 UDP/TCP 53，其余丢弃。
     private func handlePacket6(_ packet: Data, protocolNumber: NSNumber) {
         guard let ip = PacketBuilder.parseIPv6(packet) else { return }
-        guard ip.destinationAddress == PacketBuilder.tunnelDNSAddress6 else { return }
+        if fullTunnel == nil {
+            guard ip.destinationAddress == PacketBuilder.tunnelDNSAddress6 else { return }
+        }
         if ip.nextHeader == PacketBuilder.ipProtocolUDP,
            let udp = PacketBuilder.parseUDP(ip.payload),
            udp.destinationPort == PacketBuilder.dnsPort {
@@ -128,6 +171,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             if let rst = PacketBuilder.buildTCPRST(requestPacket: packet) {
                 writePacket(rst, protocolNumber: protocolNumber)
             }
+        } else if let fullTunnel {
+            fullTunnel.handle(packet: packet, protocolNumber: protocolNumber)
         }
     }
 
