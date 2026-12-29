@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import SafariServices
 import UniformTypeIdentifiers
 
 // MARK: - 设置：分类 / 上游 DNS（含 DoH）/ 回应方式 / 自动更新 / 按需开关 / 导入导出
@@ -13,11 +14,16 @@ struct SettingsView: View {
     @State private var autoUpdate = SharedStore.autoUpdateEnabled
     @State private var autoInterval = SharedStore.autoUpdateIntervalDays
     @State private var onDemandMode = SharedStore.onDemandMode
+    @State private var tunnelMode = SharedStore.tunnelMode
     @State private var ssidText = SharedStore.onDemandSSIDs.joined(separator: "，")
     @State private var notice: String?
     @State private var exporting = false
     @State private var importing = false
     @State private var exportDocument = ConfigDocument(data: Data())
+    @State private var safariBlockerText = "正在查询…"
+
+    /// Safari 内容拦截扩展的 bundle id，与扩展 target 一致。
+    private static let safariBlockerID = "com.haostudio.haoblock.safari"
 
     private static let plainPresets: [(name: String, value: String)] = [
         ("阿里 223.5.5.5", "223.5.5.5"),
@@ -59,6 +65,26 @@ struct SettingsView: View {
                 Text("规则分类")
             } footer: {
                 Text("关掉一类，该类域名即使在基础规则里也放行；打开则基础规则没有也拦。自定义放行名单仍然优先。")
+            }
+
+            Section {
+                Picker("隧道模式", selection: $tunnelMode) {
+                    Text("只拦 DNS 查询（省电）").tag("dns")
+                    Text("全流量拦截（更强）").tag("full")
+                }
+                .onChange(of: tunnelMode) { _, value in
+                    SharedStore.tunnelMode = value
+                    proxy.applySettings()
+                    // 路由变了，必须重启隧道才生效。
+                    proxy.applyRuleChanges()
+                    notice = value == "full"
+                        ? "已切全流量模式：所有流量进隧道，广告连接按域名断开。耗电和延迟会增加，个别应用异常就切回来。"
+                        : "已切回只拦 DNS 模式。"
+                }
+            } header: {
+                Text("拦截强度")
+            } footer: {
+                Text("只拦 DNS 时，应用用自带解析（HTTPDNS/加密 DNS）或写死 IP 就能绕开，很多 App 广告拦不住。全流量模式所有流量都进隧道：加密连接只看域名（SNI）不断内容，命中广告规则直接断开；QUIC 会被丢弃逼应用回落。代价是更耗电、测速可能变慢、ping 不通。网易云/萤石云自有开屏与正常接口同域名，全流量也分不开，只能靠强力拦截断整域名（会断功能）。")
             }
 
             Section {
@@ -175,6 +201,26 @@ struct SettingsView: View {
             }
 
             Section {
+                HStack {
+                    Text("当前状态")
+                    Spacer()
+                    Text(safariBlockerText)
+                        .foregroundStyle(.secondary)
+                }
+                Text("开启步骤：打开系统「设置」→ Safari → 扩展 → HAoBlock，打开开关；新系统也可能是「设置」→ App → Safari → 扩展 → HAoBlock。")
+                Button("重新加载拦截规则") {
+                    reloadSafariBlocker()
+                }
+                Button("刷新状态") {
+                    refreshSafariBlockerState()
+                }
+            } header: {
+                Text("Safari 内容拦截")
+            } footer: {
+                Text("只管 Safari 网页里的广告元素和广告脚本，管不了 App 内广告；App 内广告靠首页的 DNS 拦截。状态显示未开启时，按上面步骤在系统设置里打开，回来点「刷新状态」。")
+            }
+
+            Section {
                 Text("桌面小组件：长按桌面 → 添加小组件 → 找 HAoBlock，显示今日与累计拦截，点它打开应用。")
                 Text("快捷指令：在快捷指令应用里搜 HAoBlock，有「开关拦截」和「查看拦截状态」两个动作，可绑到自动化或操作按钮。")
             } header: {
@@ -195,6 +241,7 @@ struct SettingsView: View {
         }
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { refreshSafariBlockerState() }
         .fileExporter(isPresented: $exporting, document: exportDocument,
                       contentType: .json, defaultFilename: "haoblock-config.json") { result in
             if case .failure = result { notice = "导出失败，请重试。" }
@@ -222,6 +269,34 @@ struct SettingsView: View {
                 notice = dropped > 0 ? "已导入，\(dropped) 个格式不对的域名已丢弃。" : "已导入配置。"
             case .failure:
                 notice = "导入失败，请重试。"
+            }
+        }
+    }
+
+    private func refreshSafariBlockerState() {
+        SFContentBlockerManager.getStateOfContentBlocker(withIdentifier: Self.safariBlockerID) { state, error in
+            DispatchQueue.main.async {
+                if let state {
+                    safariBlockerText = state.isEnabled ? "已开启" : "未开启"
+                } else if error != nil {
+                    // 扩展没装进包或签名剥离时系统查不到，如实显示。
+                    safariBlockerText = "查不到（扩展可能未随包安装）"
+                } else {
+                    safariBlockerText = "未知"
+                }
+            }
+        }
+    }
+
+    private func reloadSafariBlocker() {
+        safariBlockerText = "正在重新加载…"
+        SFContentBlockerManager.reloadContentBlocker(withIdentifier: Self.safariBlockerID) { error in
+            DispatchQueue.main.async {
+                if error != nil {
+                    safariBlockerText = "重新加载失败（先确认已在系统设置里开启）"
+                } else {
+                    refreshSafariBlockerState()
+                }
             }
         }
     }

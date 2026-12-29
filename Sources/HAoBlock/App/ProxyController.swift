@@ -226,16 +226,18 @@ final class ProxyController: ObservableObject {
            proto.serverAddress == "10.8.0.1" {
             let upstream = SharedStore.loadUpstreamDNS()
             if proto.providerConfiguration?["upstreamDNS"] as? String == upstream,
-               proto.providerConfiguration?["responseMode"] as? String == SharedStore.responseMode {
+               proto.providerConfiguration?["responseMode"] as? String == SharedStore.responseMode,
+               proto.providerConfiguration?["tunnelMode"] as? String == SharedStore.tunnelMode {
                 return false
             }
-            proto.providerConfiguration = ["upstreamDNS": upstream, "responseMode": SharedStore.responseMode]
+            proto.providerConfiguration = ["upstreamDNS": upstream, "responseMode": SharedStore.responseMode,
+                                           "tunnelMode": SharedStore.tunnelMode]
             return true
         }
         let proto = NETunnelProviderProtocol()
         proto.providerBundleIdentifier = Self.providerBundleIdentifier
         proto.serverAddress = "10.8.0.1"
-        proto.providerConfiguration = ["upstreamDNS": SharedStore.loadUpstreamDNS(), "responseMode": SharedStore.responseMode]
+        proto.providerConfiguration = ["upstreamDNS": SharedStore.loadUpstreamDNS(), "responseMode": SharedStore.responseMode, "tunnelMode": SharedStore.tunnelMode]
         manager.protocolConfiguration = proto
         return true
     }
