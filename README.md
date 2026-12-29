@@ -23,7 +23,16 @@ iOS 本地 DNS 去广告：打开开关后，系统会建立一条只走 DNS 查
 
 - Codemagic：`primary`（模拟器构建 + 单元测试）、`ipa`（未签名 Release 包 + ldid 签名 + 打包）。
 - 直装：IPA 用 ldid 带上 `packet-tunnel` 与 App Group entitlements 签名后，经 LCSign 自签安装。没有这两个 entitlement，系统不会启动隧道扩展。
-- 部署目标 iOS 18.0，版本 0.1.0 build 5。
+- 部署目标 iOS 18.0，版本 0.1.0 build 6。
+
+## build 6 新增
+
+- **全流量拦截模式**（设置→拦截强度，默认仍是只拦 DNS）：所有流量进隧道，TCP 在本机终结后转发，443 只看 TLS SNI、80 只看 Host 头，命中广告规则直接断开，不解密；UDP 转发，QUIC（UDP 443）丢弃逼应用回落 TCP；应用自带 DNS 查询也一并拦截回答。代价：更耗电、延迟增加、无窗口缩放大流量可能变慢、ping 不通、个别应用可能异常，异常就切回只拦 DNS。
+- 追踪统计补域名：ads.microsoft.com、assets.adobedtm.com、pendo.io、piwik.pro、app.link、bnc.lt、ravenjs.com、honeybadger.io、raygun.io、trackjs.com、cpu.js.org、d.reddit.com、st-widget.s3.amazonaws.com。
+- 新增「强力拦截」分类（默认关）：graph.facebook.com、connect.facebook.net、www.facebook.com、t.co、platform.twitter.com、platform.instagram.com、i.ys7.com、api.ys7.com。打开会断 Facebook 登录/分享、t.co 短链、Twitter/Instagram 嵌入、萤石云登录与看视频。
+- 新增「萤石云广告」分类（默认开）：广告素材域名 ad-material.ys7.com；广告联盟补萤石接入的第三方 SDK 缺口（ubixioe/ubixai、京准通 kepler.jd.com 等、admaster、csjplatform 等）。萤石自有开屏走 i.ys7.com/api/ads 路径级接口，与登录同域名，默认仍拦不住。
+- Safari 内容拦截扩展：化妆品隐藏广告容器 + 拦截 ads.js/pagead.js/advertisement.js/analytics.js 脚本与常见广告域名。需在系统设置 Safari 扩展里手动打开，只管 Safari 网页。
+- 网易云自有开屏仍拦不住：配置走 interface.music.163.com 的 /eapi/ad 路径与音乐同域名，DNS 与 SNI 都分不开路径；强力拦截断整域名会断音乐，未放入。已缓存素材清缓存才消失。
 
 ## build 5 新增
 
