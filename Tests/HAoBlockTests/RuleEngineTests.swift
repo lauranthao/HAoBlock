@@ -96,7 +96,7 @@ final class RuleEngineTests: XCTestCase {
     }
 
     func testCategoriesExistAndPushDefaultsOff() {
-        XCTAssertEqual(RuleCategory.all.count, 4)
+        XCTAssertEqual(RuleCategory.all.count, 6)
         let netease = RuleCategory.all.first { $0.id == "neteaseMusicAds" }
         XCTAssertEqual(netease?.defaultOn, true)
         XCTAssertTrue(netease?.domains.contains("iadmusicmat.music.126.net") ?? false)
@@ -113,6 +113,60 @@ final class RuleEngineTests: XCTestCase {
                 XCTAssertTrue(RuleEngine.isValidDomain(domain), domain)
             }
         }
+    }
+
+    func testTrackingCategoryNewDomains() {
+        let tracking = RuleCategory.all.first { $0.id == "tracking" }
+        XCTAssertEqual(tracking?.defaultOn, true)
+        for domain in ["ads.microsoft.com", "assets.adobedtm.com", "pendo.io",
+                       "piwik.pro", "app.link", "bnc.lt", "ravenjs.com",
+                       "honeybadger.io", "raygun.io", "trackjs.com",
+                       "cpu.js.org", "d.reddit.com", "st-widget.s3.amazonaws.com"] {
+            XCTAssertTrue(tracking?.domains.contains(domain) ?? false, domain)
+        }
+        // 后缀匹配：pendo.io 覆盖 cdn.pendo.io 等子域。
+        let engine = RuleEngine(blocked: tracking?.domains ?? [])
+        XCTAssertTrue(engine.isBlocked("cdn.pendo.io"))
+        XCTAssertTrue(engine.isBlocked("app.pendo.io"))
+        XCTAssertTrue(engine.isBlocked("x.y.piwik.pro"))
+    }
+
+    func testStrongBlockDefaultsOffAndCoversBreakageDomains() {
+        let strong = RuleCategory.all.first { $0.id == "strongBlock" }
+        XCTAssertEqual(strong?.defaultOn, false)
+        for domain in ["graph.facebook.com", "connect.facebook.net",
+                       "www.facebook.com", "t.co", "platform.twitter.com",
+                       "platform.instagram.com", "i.ys7.com", "api.ys7.com"] {
+            XCTAssertTrue(strong?.domains.contains(domain) ?? false, domain)
+        }
+        // 默认关的语义：关掉进放行集，基础规则里有也放行；
+        // 打开进拦截集才拦。这里按 loadEffectiveRules 的组装方式验。
+        let base: Set<String> = ["t.co", "graph.facebook.com"]
+        let offEngine = RuleEngine(blocked: base, allowed: strong?.domains ?? [])
+        XCTAssertFalse(offEngine.isBlocked("t.co"))
+        XCTAssertFalse(offEngine.isBlocked("graph.facebook.com"))
+        let onEngine = RuleEngine(blocked: base.union(strong?.domains ?? []))
+        XCTAssertTrue(onEngine.isBlocked("t.co"))
+        XCTAssertTrue(onEngine.isBlocked("www.facebook.com"))
+    }
+
+    func testEzvizAdsCategoryDefaultsOnAndSparesVideoDomains() {
+        let ezviz = RuleCategory.all.first { $0.id == "ezvizAds" }
+        XCTAssertEqual(ezviz?.defaultOn, true)
+        XCTAssertTrue(ezviz?.domains.contains("ad-material.ys7.com") ?? false)
+        // 视频流/登录/开放平台域名绝不能进默认开的分类。
+        for domain in ["open.ys7.com", "api.ys7.com", "i.ys7.com", "ys7.com"] {
+            XCTAssertFalse(ezviz?.domains.contains(domain) ?? true, domain)
+        }
+        // 萤石接入的第三方广告 SDK 缺口并入广告联盟，默认开。
+        let adNetworks = RuleCategory.all.first { $0.id == "adNetworks" }
+        for domain in ["ubixioe.com", "ubixai.com", "atdplus.cn", "adbiding.cn",
+                       "yunxish.com", "leadmoad.com", "kepler.jd.com",
+                       "admaster.com.cn", "csjplatform.com"] {
+            XCTAssertTrue(adNetworks?.domains.contains(domain) ?? false, domain)
+        }
+        // 广告联盟不拦京东本体。
+        XCTAssertFalse(adNetworks?.domains.contains("jd.com") ?? true)
     }
 
     func testDoHExemptDomainsValid() {
