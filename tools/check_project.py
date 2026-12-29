@@ -83,7 +83,7 @@ def resolve_file(fid):
 
 
 for fid_, (fname, _disp) in filerefs.items():
-    if fname in ('HAoBlock.app', 'HAoBlockDNSProxy.appex', 'HAoBlockTests.xctest', 'HAoBlockWidget.appex'):
+    if fname in ('HAoBlock.app', 'HAoBlockDNSProxy.appex', 'HAoBlockTests.xctest', 'HAoBlockWidget.appex', 'HAoBlockSafari.appex'):
         continue  # built products, not on disk
     disk = resolve_file(fid_)
     check(disk is not None, 'file %s is in no group' % fname)
@@ -116,14 +116,17 @@ for name, want_sources in [
         ('HAoBlock', ['HAoBlockApp.swift', 'ProxyController.swift', 'ContentView.swift',
                       'RulesView.swift', 'AboutView.swift', 'RuleUpdater.swift',
                       'RuleEngine.swift', 'DNSMessage.swift', 'SharedStore.swift',
-                      'PacketBuilder.swift', 'SettingsViews.swift', 'Intents.swift']),
+                      'PacketBuilder.swift', 'SettingsViews.swift', 'Intents.swift',
+                      'SNIParser.swift']),
         ('HAoBlockDNSProxy', ['PacketTunnelProvider.swift', 'PacketBuilder.swift',
                               'StatsRecorder.swift',
                               'RuleEngine.swift', 'DNSMessage.swift', 'SharedStore.swift',
-                              'RuleUpdater.swift']),
+                              'RuleUpdater.swift', 'FullTunnel.swift', 'SNIParser.swift']),
         ('HAoBlockWidget', ['HAoBlockWidget.swift', 'SharedStore.swift', 'RuleEngine.swift']),
+        ('HAoBlockSafari', ['ContentBlockerRequestHandler.swift']),
         ('HAoBlockTests', ['HAoBlockTests.swift', 'RuleEngineTests.swift', 'DNSMessageTests.swift',
-                           'PacketBuilderTests.swift', 'RuleUpdaterTests.swift'])]:
+                           'PacketBuilderTests.swift', 'RuleUpdaterTests.swift',
+                           'SNIParserTests.swift'])]:
     m = target_block(name)
     check(m is not None, 'target %s missing' % name)
     if m:
@@ -179,10 +182,13 @@ for needle in [
         'INFOPLIST_FILE = "Sources/HAoBlockDNSProxy/Resources/Info.plist"',
         'IPHONEOS_DEPLOYMENT_TARGET = 18.0',
         'MARKETING_VERSION = 0.1.0',
-        'CURRENT_PROJECT_VERSION = 4',
+        'CURRENT_PROJECT_VERSION = 6',
         'PRODUCT_BUNDLE_IDENTIFIER = com.haostudio.haoblock.widget;',
         'CODE_SIGN_ENTITLEMENTS = "Sources/HAoBlockWidget/HAoBlockWidget.entitlements"',
         'INFOPLIST_FILE = "Sources/HAoBlockWidget/Info.plist"',
+        'PRODUCT_BUNDLE_IDENTIFIER = com.haostudio.haoblock.safari;',
+        'CODE_SIGN_ENTITLEMENTS = "Sources/HAoBlockSafari/HAoBlockSafari.entitlements"',
+        'INFOPLIST_FILE = "Sources/HAoBlockSafari/Info.plist"',
         'APPLICATION_EXTENSION_API_ONLY = YES',
         'ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon',
 ]:
@@ -192,7 +198,7 @@ check('com.apple.networkextension.packet-tunnel' in ext_plist,
       'extension Info.plist missing packet-tunnel point identifier')
 check('$(PRODUCT_MODULE_NAME).PacketTunnelProvider' in ext_plist,
       'extension Info.plist missing principal class')
-check(text.count('IPHONEOS_DEPLOYMENT_TARGET = 18.0') >= 8,
+check(text.count('IPHONEOS_DEPLOYMENT_TARGET = 18.0') >= 10,
       'deployment target not on all configs')
 
 # --- scheme -----------------------------------------------------------------
