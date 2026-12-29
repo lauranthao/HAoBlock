@@ -246,6 +246,15 @@ extension SharedStore {
         set { defaults.set(newValue, forKey: responseModeKey); bumpRulesVersion() }
     }
 
+    public static let tunnelModeKey = "tunnelMode"
+
+    /// 隧道模式：dns（只走 DNS 查询，默认）/ full（全流量进隧道，
+    /// TCP 按 SNI/Host 过滤、UDP 转发）。切换要重启隧道才生效。
+    public static var tunnelMode: String {
+        get { defaults.string(forKey: tunnelModeKey) ?? "dns" }
+        set { defaults.set(newValue, forKey: tunnelModeKey); bumpRulesVersion() }
+    }
+
     // MARK: 配置导入导出
 
     public struct ExportedConfig: Codable {

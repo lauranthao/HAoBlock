@@ -212,6 +212,33 @@ public struct RuleCategory: Identifiable {
                 "afd.baidu.com", "ads.yahoo.com",
                 "advertising.com", "smartadserver.com", "openx.net",
                 "pubmatic.com", "rubiconproject.com", "casalemedia.com",
+                // 萤石云视频接入的第三方广告 SDK（据其第三方信息共享清单
+                // service.ezviz.com/policy?id=254 广告类一节交叉核对）：
+                // 穿山甲/优量汇/快手/百度网盟已在上面，下面是此前漏的几家。
+                // Ubix（优比客思）即刻聚合 + 天璇：投放走 ubixioe.com
+                // （entry.ubixioe.com），ubixai.com 是其新域名。
+                "ubixioe.com", "ubixai.com",
+                // 美数聚合、宸星、趣盟、领摩：都是纯广告 SDK 域名，
+                // 基础规则只有个别日志子域，后缀整组拦。
+                "atdplus.cn", "adbiding.cn", "yunxish.com", "leadmoad.com",
+                // 京东广告（京准通/京媒）：只拦广告子域，不拦 jd.com 本体。
+                "kepler.jd.com", "keplerapi.jd.com", "bdsp.x.jd.com",
+                "addata.jd.com", "ads-union.jd.com",
+                // MMA/AdMaster 广告监测（安卓端）：基础规则只有随机子域。
+                "admaster.com.cn",
+                // 穿山甲平台域名（配置/投放）。
+                "csjplatform.com",
+            ]
+        ),
+        RuleCategory(
+            id: "ezvizAds",
+            title: "萤石云广告",
+            detail: "萤石云视频自有广告素材域名。第三方广告 SDK（穿山甲、优量汇、快手、百度、Ubix、京东等）在「广告联盟」一类里一并拦。萤石自有开屏配置走 i.ys7.com、api.ys7.com 的广告路径，与登录、设备接口同域名，DNS 分不开路径，默认不拦（在「强力拦截」里可选，打开会断萤石云登录和看视频）；已缓存的开屏素材要清萤石云缓存后才见效。关掉后自有广告素材恢复。",
+            defaultOn: true,
+            domains: [
+                // 自有广告素材主机（子域名枚举可见，名称即广告素材）。
+                // 不拦 open.ys7.com、api/i 的正常接口、视频流域名。
+                "ad-material.ys7.com",
             ]
         ),
         RuleCategory(
@@ -247,6 +274,16 @@ public struct RuleCategory: Identifiable {
                 "scorecardresearch.com", "google-analytics.com",
                 "analytics.google.com", "bugly.qq.com", "crashlytics.com",
                 "app-measurement.com", "firebase-settings.crashlytics.com",
+                // 补：广告/统计/深链/错误上报。后缀匹配，写父域就覆盖子域：
+                // pendo.io 覆盖 cdn.pendo.io、app.pendo.io 等；
+                // piwik.pro、app.link、bnc.lt 同理覆盖其全部子域。
+                "ads.microsoft.com", "assets.adobedtm.com",
+                "pendo.io", "piwik.pro",
+                // 深链归因：app.link（Branch）、bnc.lt（Branch 短链）。
+                "app.link", "bnc.lt",
+                // 前端错误/性能上报：Sentry 旧域名、Honeybadger、Raygun、TrackJS。
+                "ravenjs.com", "honeybadger.io", "raygun.io", "trackjs.com",
+                "cpu.js.org", "d.reddit.com", "st-widget.s3.amazonaws.com",
             ]
         ),
         RuleCategory(
@@ -257,6 +294,19 @@ public struct RuleCategory: Identifiable {
             domains: [
                 "igexin.com", "getui.com", "jpush.cn", "jiguang.cn",
                 "umengpush.com", "push.baidu.com", "xmpush.xiaomi.com",
+            ]
+        ),
+        RuleCategory(
+            id: "strongBlock",
+            title: "强力拦截",
+            detail: "会断正常功能，默认关：Facebook 登录/分享、t.co 短链跳转、Twitter/Instagram 网页嵌入都会失效；萤石云的 i.ys7.com、api.ys7.com 是登录与设备接口（自有广告配置也走这两个域名的广告路径，DNS 分不开），打开后萤石云登录和看视频会断。关掉时这些域名进放行集，基础规则里有也放行——这正是默认关的语义，保证正常功能不被基础规则误拦；只有你主动打开才拦。",
+            defaultOn: false,
+            domains: [
+                "graph.facebook.com", "connect.facebook.net",
+                "www.facebook.com", "t.co",
+                "platform.twitter.com", "platform.instagram.com",
+                // 萤石云自有广告配置路径所在的主接口域名，见 detail。
+                "i.ys7.com", "api.ys7.com",
             ]
         ),
     ]

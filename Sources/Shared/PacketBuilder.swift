@@ -37,8 +37,16 @@ public enum PacketBuilder {
         public let sequenceNumber: UInt32
         public let acknowledgmentNumber: UInt32
         public let flags: UInt8
+        public let window: UInt16
+        public let options: Data
         public let payload: Data
     }
+
+    public static let tcpFlagFIN: UInt8 = 0x01
+    public static let tcpFlagSYN: UInt8 = 0x02
+    public static let tcpFlagRST: UInt8 = 0x04
+    public static let tcpFlagPSH: UInt8 = 0x08
+    public static let tcpFlagACK: UInt8 = 0x10
 
     // MARK: - 解析
 
@@ -86,6 +94,8 @@ public enum PacketBuilder {
             sequenceNumber: u32(bytes, 4),
             acknowledgmentNumber: u32(bytes, 8),
             flags: bytes[13],
+            window: u16(bytes, 14),
+            options: dataOffset > 20 ? Data(bytes[20..<dataOffset]) : Data(),
             payload: Data(bytes[dataOffset...])
         )
     }
@@ -227,6 +237,83 @@ public enum PacketBuilder {
         segment[16] = UInt8(sum >> 8)
         segment[17] = UInt8(sum & 0xFF)
         return buildIPv4Packet(sourceAddress: ip.destinationAddress, destinationAddress: ip.sourceAddress, protocolNumber: ipProtocolTCP, payload: segment)
+    }
+
+
+    /// 构造任意 IPv4/TCP 包（全流量模式转发用）：校验和已算好。
+    public static func buildIPv4TCPPacket(sourceAddress: UInt32, destinationAddress: UInt32,
+                                          sourcePort: UInt16, destinationPort: UInt16,
+                                          sequenceNumber: UInt32, acknowledgmentNumber: UInt32,
+                                          flags: UInt8, window: UInt16,
+                                          options: Data = Data(), payload: Data = Data()) -> Data {
+        var segment = tcpSegment(sourcePort: sourcePort, destinationPort: destinationPort,
+                                 sequenceNumber: sequenceNumber, acknowledgmentNumber: acknowledgmentNumber,
+                                 flags: flags, window: window, options: options, payload: payload)
+        let sum = tcpChecksum(sourceAddress: sourceAddress, destinationAddress: destinationAddress, tcpSegment: segment)
+        segment[16] = UInt8(sum >> 8)
+        segment[17] = UInt8(sum & 0xFF)
+        return buildIPv4Packet(sourceAddress: sourceAddress, destinationAddress: destinationAddress,
+                               protocolNumber: ipProtocolTCP, payload: segment)
+    }
+
+    /// 构造任意 IPv6/TCP 包（全流量模式转发用）：校验和已算好。
+    public static func buildIPv6TCPPacket(sourceAddress: [UInt8], destinationAddress: [UInt8],
+                                          sourcePort: UInt16, destinationPort: UInt16,
+                                          sequenceNumber: UInt32, acknowledgmentNumber: UInt32,
+                                          flags: UInt8, window: UInt16,
+                                          options: Data = Data(), payload: Data = Data()) -> Data {
+        var segment = tcpSegment(sourcePort: sourcePort, destinationPort: destinationPort,
+                                 sequenceNumber: sequenceNumber, acknowledgmentNumber: acknowledgmentNumber,
+                                 flags: flags, window: window, options: options, payload: payload)
+        let sum = transportChecksum6(sourceAddress: sourceAddress, destinationAddress: destinationAddress,
+                                     protocolNumber: ipProtocolTCP, segment: segment)
+        segment[16] = UInt8(sum >> 8)
+        segment[17] = UInt8(sum & 0xFF)
+        return buildIPv6Packet(sourceAddress: sourceAddress, destinationAddress: destinationAddress,
+                               protocolNumber: ipProtocolTCP, payload: segment)
+    }
+
+    /// 构造任意 IPv6/UDP 包已在下方；这里是 TCP 段本体（校验和占位 0）。
+    static func tcpSegment(sourcePort: UInt16, destinationPort: UInt16,
+                           sequenceNumber: UInt32, acknowledgmentNumber: UInt32,
+                           flags: UInt8, window: UInt16,
+                           options: Data, payload: Data) -> Data {
+        var opts = options
+        while opts.count % 4 != 0 { opts.append(0) } // 选项按 4 字节对齐
+        var segment = Data()
+        segment.append(contentsOf: u16Bytes(sourcePort))
+        segment.append(contentsOf: u16Bytes(destinationPort))
+        segment.append(contentsOf: u32Bytes(sequenceNumber))
+        segment.append(contentsOf: u32Bytes(acknowledgmentNumber))
+        segment.append(UInt8((20 + opts.count) / 4) << 4)
+        segment.append(flags)
+        segment.append(contentsOf: u16Bytes(window))
+        segment.append(contentsOf: [0x00, 0x00]) // 校验和占位
+        segment.append(contentsOf: [0x00, 0x00]) // 紧急指针
+        segment.append(opts)
+        segment.append(payload)
+        return segment
+    }
+
+    /// 解析 TCP SYN 选项里的 MSS 与窗口缩放；没有返回 nil。
+    public static func tcpOptionMSS(_ options: Data) -> UInt16? {
+        let b = [UInt8](options)
+        var p = 0
+        while p < b.count {
+            switch b[p] {
+            case 0: return nil
+            case 1: p += 1
+            default:
+                guard p + 1 < b.count else { return nil }
+                let length = Int(b[p + 1])
+                guard length >= 2, p + length <= b.count else { return nil }
+                if b[p] == 2, length == 4 {
+                    return (UInt16(b[p + 2]) << 8) | UInt16(b[p + 3])
+                }
+                p += length
+            }
+        }
+        return nil
     }
 
     // MARK: - IPv6
